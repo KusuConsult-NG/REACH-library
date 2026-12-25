@@ -88,7 +88,9 @@ export async function buildApp(options: BuildOptions = {}): Promise<Express> {
     res.json({
       status: 'ok',
       koha: usingLiveKoha ? 'live' : 'fixture',
-      idp: usingLiveIdp ? 'live' : 'development',
+      idp: usingLiveIdp ? 'live' : config.allowDevIdentities ? 'open-demo' : 'development',
+      // Say plainly, on an endpoint anyone can read, whether sign-in is real.
+      demo: !usingLiveKoha || !usingLiveIdp,
     })
   })
 

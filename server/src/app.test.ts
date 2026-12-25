@@ -3,6 +3,7 @@ import { after, before, describe, it } from 'node:test'
 import type { Server } from 'node:http'
 import { buildApp } from './app.js'
 import { MAX_INBOX } from './transfers.js'
+import { assertDevIdentityAllowed } from './idp.js'
 
 /**
  * End-to-end over the real Express app on an ephemeral port, against the
@@ -560,6 +561,32 @@ describe('xp transfers', () => {
       body: JSON.stringify({ identifier: RECIPIENT, amount: 100 }),
     })
     assert.equal(status, 401)
+  })
+})
+
+describe('refusing to run open by accident', () => {
+  it('starts in development with no identity provider', () => {
+    assert.doesNotThrow(() => assertDevIdentityAllowed({ liveIdp: false, nodeEnv: 'development' }))
+  })
+
+  it('refuses production with no identity provider', () => {
+    // Without this the API would authenticate anyone who found the URL.
+    assert.throws(
+      () => assertDevIdentityAllowed({ liveIdp: false, nodeEnv: 'production', allowDev: false }),
+      /IDP_TOKEN_URL must be set in production/,
+    )
+  })
+
+  it('allows an open demonstration only when asked for explicitly', () => {
+    assert.doesNotThrow(() =>
+      assertDevIdentityAllowed({ liveIdp: false, nodeEnv: 'production', allowDev: true }),
+    )
+  })
+
+  it('needs no permission once a real identity provider is configured', () => {
+    assert.doesNotThrow(() =>
+      assertDevIdentityAllowed({ liveIdp: true, nodeEnv: 'production', allowDev: false }),
+    )
   })
 })
 

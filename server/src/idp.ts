@@ -49,10 +49,32 @@ function roleFrom(affiliation: string | undefined, category: string | undefined)
   return 'undergraduate'
 }
 
-export function assertDevIdentityAllowed() {
-  if (!usingLiveIdp && config.nodeEnv === 'production') {
-    throw new Error('IDP_TOKEN_URL must be set in production — refusing to accept development identities')
+/**
+ * Refuse to start in production with no real identity provider, unless the
+ * deployment has explicitly asked to run open.
+ *
+ * Arguments are injectable so the rule can be tested without reloading the
+ * process environment.
+ */
+export function assertDevIdentityAllowed({
+  liveIdp = usingLiveIdp,
+  nodeEnv = config.nodeEnv,
+  allowDev = config.allowDevIdentities,
+}: { liveIdp?: boolean; nodeEnv?: string; allowDev?: boolean } = {}) {
+  if (liveIdp || nodeEnv !== 'production') return
+
+  if (!allowDev) {
+    throw new Error(
+      'IDP_TOKEN_URL must be set in production — refusing to accept development identities. ' +
+        'Set ALLOW_DEV_IDENTITIES=true to run an open demonstration deployment on purpose.',
+    )
   }
+
+  console.warn(
+    '[reach-api] ALLOW_DEV_IDENTITIES=true: any username with a four-character ' +
+      'password will be accepted. This deployment is a demonstration and is open ' +
+      'to anyone who finds its URL.',
+  )
 }
 
 export async function authenticate(

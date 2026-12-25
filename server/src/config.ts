@@ -36,6 +36,18 @@ export const config = {
   /** Origins allowed to call this API. Empty means same-origin only. */
   corsOrigins: list(env.CORS_ORIGINS),
 
+  /**
+   * Accept synthesised identities even in production.
+   *
+   * Without a university IdP the API will authenticate anyone who supplies a
+   * username and a four-character password, so a deployment with this on is
+   * open to whoever finds the URL. That is a reasonable thing for a public
+   * demonstration to be, and an unreasonable thing to become by accident — so
+   * it takes a deliberate variable rather than falling out of NODE_ENV being
+   * unset.
+   */
+  allowDevIdentities: env.ALLOW_DEV_IDENTITIES?.trim() === 'true',
+
   koha: {
     /** Unset runs the fixture-backed catalogue — dev and integration only. */
     baseUrl: env.KOHA_BASE_URL?.trim() ?? '',
