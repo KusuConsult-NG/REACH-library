@@ -3,14 +3,15 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "REACH (Resource, Engagement, Academic, Community, Hub) — University of Jos Library PWA",
+  "description": "REACH (Resource, Engagement, Academic, Community, Hub) \u2014 University of Jos Library PWA",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "a11y": "node scripts/a11y.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.5.0",
@@ -31,6 +32,8 @@
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
     "vite-plugin-pwa": "^0.21.1",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "@axe-core/playwright": "^4.10.1",
+    "axe-core": "^4.10.3"
   }
 }

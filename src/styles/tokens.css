@@ -19,6 +19,13 @@
   --brand-900: #0f3557; /* navy — the accent, and text on pale blue */
   --brand-800: #045c8a;
   --brand-700: #0077b6; /* the lightest blue that still carries white text */
+  /*
+   * The brand blue used *as text*, which is the opposite requirement and a
+   * stricter one. --brand-700 carries white at 4.87:1, but as 13px text on the
+   * page it is only 4.27:1 — under the 4.5 AA floor. This is 6.35:1 on the
+   * page and 7.23:1 on a card.
+   */
+  --link: var(--brand-800);
   --brand-600: #0d92d2;
   --brand-500: #38b6f0;
   --brand-300: #9bdcfb;
@@ -131,7 +138,14 @@
     --caution-100: #43300c;
     --success-100: #06301f;
 
+    /*
+     * The strongest brand text. It had no dark value at all, so everything
+     * using it — the active sidebar item above all — rendered dark navy on a
+     * dark surface at 2.05:1. 8.95:1 on the brand tints here.
+     */
+    --brand-800: #9bdcfb;
     --brand-700: #4fc3f7;
+    --link: #4fc3f7;
     --brand-600: #38b0e8;
     --award-700: #9bdcfb;
     --award-600: #4fc3f7;
@@ -190,7 +204,9 @@
   --caution-100: #43300c;
   --success-100: #06301f;
 
+  --brand-800: #9bdcfb;
   --brand-700: #4fc3f7;
+  --link: #4fc3f7;
   --brand-600: #38b0e8;
   --award-700: #9bdcfb;
   --award-600: #4fc3f7;

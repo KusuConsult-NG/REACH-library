@@ -77,7 +77,7 @@ svg {
 }
 
 a {
-  color: var(--brand-700);
+  color: var(--link);
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }

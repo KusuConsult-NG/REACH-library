@@ -124,7 +124,7 @@
 }
 
 .tabbar__item[aria-current='page'] {
-  color: var(--brand-700);
+  color: var(--link);
   background: var(--brand-050);
 }
 
@@ -182,7 +182,7 @@
   padding: 4px 8px;
   margin-right: -8px;
   border-radius: var(--radius-sm);
-  color: var(--brand-700);
+  color: var(--link);
   cursor: pointer;
   text-decoration: none;
   transition: background var(--transition);
@@ -266,7 +266,7 @@
 
 .btn--secondary {
   background: var(--brand-050);
-  color: var(--brand-700);
+  color: var(--link);
   border-color: var(--brand-100);
 }
 
@@ -896,7 +896,8 @@
   height: 44px;
   border-radius: var(--radius-pill);
   background: var(--brand-100);
-  color: var(--brand-700);
+  /* Initials are visible text even though they are aria-hidden: 3.97:1 before. */
+  color: var(--link);
   font-weight: 750;
   font-size: 0.9rem;
 }
@@ -1219,7 +1220,7 @@
 .floor__zone--key {
   background: var(--brand-050);
   border-color: var(--brand-100);
-  color: var(--brand-700);
+  color: var(--link);
 }
 
 /*

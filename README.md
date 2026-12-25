@@ -34,6 +34,11 @@ npm test             # 140 unit / integration tests (and `cd server && npm test`
 The service worker is only registered in a production build, so use `npm run preview` to exercise
 installability and offline behaviour.
 
+```bash
+npm run build && npm run preview &
+npm run a11y         # axe: 13 routes x 2 themes x 2 widths, WCAG 2.1 A/AA
+```
+
 To trace the seams where this app actually goes wrong — which borrower owns a piece of state, whether
 a write reached disk, whether a response arrived before something newer — turn on tracing from the
 console on any build, including a deployed one:
@@ -58,7 +63,7 @@ Then filter the console on `reach:identity`, `reach:persist`, `reach:transfer`, 
 | 4.1 Platform support | Installable PWA — one build serves Android, iOS and desktop, with a sidebar layout from 768px up |
 | 4.3 Performance | ~96 KB gzipped JS, cached shell, offline-readable core screens, queued offline actions |
 | 4.4 Security | Token-based sessions, no credentials in the client, backend proxy holds the Koha API key |
-| 5.1 Accessibility | WCAG 2.1 AA contrast in both themes, keyboard-operable dialogs, labelled controls, visible focus, reduced-motion support |
+| 5.1 Accessibility | WCAG 2.1 A/AA verified with axe across every route, both themes, two widths; keyboard-operable dialogs, labelled controls, visible focus, reduced-motion support |
 
 ### XP rules
 
@@ -98,6 +103,22 @@ by the backend rather than the browser ([`src/config/transfers.ts`](src/config/t
 Incoming XP is parked for the recipient and collected on their next sign-in. Collection is
 at-least-once and application is idempotent — the credit is applied and written to storage *before*
 the server is told to drop it — so a tab closed mid-collection redelivers rather than losing the XP.
+
+### Colour contrast
+
+The README claimed WCAG 2.1 AA for most of this project's life without anything checking it, and when
+[`scripts/a11y.mjs`](scripts/a11y.mjs) was finally run it found two real failures:
+
+- The brand blue as **link text** was 4.27:1 on the page, under the 4.5 floor. `--brand-700` had only
+  ever been verified the other way round — as a background carrying white text, where it is 4.87:1.
+  Being legible *on* a colour and legible *as* a colour are different requirements, and the second is
+  stricter. `--link` now names the brand blue that is safe as text: 6.35:1 on the page.
+- `--brand-800` had **no dark-theme value at all**, since the first commit. Everything using it
+  rendered dark navy on a dark surface — the active sidebar item sat at 2.05:1, effectively
+  invisible.
+
+The audit runs against the production preview, reports the colours and ratio axe measured for each
+failure so a fix can be chosen numerically, and exits non-zero so it can gate a release.
 
 ### It is a web app, not a phone app in a browser
 
