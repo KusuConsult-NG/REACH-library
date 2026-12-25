@@ -223,6 +223,34 @@ it:
 
 Switching between them changes no UI code.
 
+### The deployed API
+
+A live instance of the proxy runs at **https://reach-api-xinu.onrender.com** (Frankfurt, the closest
+Render region to Jos). `GET /api/health` reports what it actually is:
+
+```json
+{ "status": "ok", "koha": "fixture", "idp": "open-demo", "demo": true }
+```
+
+Three things that deployment is honest about, and which decide when it is safe to point real users
+at it:
+
+- **`idp: open-demo` means sign-in is not real.** With no university identity provider the API
+  accepts any username with a four-character password, so this instance is open to whoever has the
+  URL. It takes `ALLOW_DEV_IDENTITIES=true` to run that way — the process otherwise refuses to start
+  in production, so no deployment becomes open by forgetting something.
+- **Storage is ephemeral.** The free instance has no disk, so bookings, XP and transfers reset on
+  every deploy and restart. A persistent disk or a database is a prerequisite for anything real.
+- **The free plan sleeps.** After a period without traffic the instance spins down and the next
+  request pays a cold start of roughly a minute.
+
+The PWA still ships against its own seeded backend, not this API, which is why the public build is
+instant and works offline. Point a build at the live API with:
+
+```bash
+VITE_API_BASE_URL=https://reach-api-xinu.onrender.com/api npm run build
+```
+
 ### Running the full stack
 
 The proxy starts in fixture mode with no configuration, so both halves run together today:
