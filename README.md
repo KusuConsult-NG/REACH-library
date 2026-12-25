@@ -28,7 +28,7 @@ and loan period.
 ```bash
 npm run build        # typecheck + production build into dist/
 npm run preview      # serve the production build (service worker active)
-npm test             # 140 unit / integration tests (and `cd server && npm test` for 37 more)
+npm test             # 145 unit / integration tests (and `cd server && npm test` for 51 more)
 ```
 
 The service worker is only registered in a production build, so use `npm run preview` to exercise
@@ -115,6 +115,19 @@ by the backend rather than the browser ([`src/config/transfers.ts`](src/config/t
 Incoming XP is parked for the recipient and collected on their next sign-in. Collection is
 at-least-once and application is idempotent — the credit is applied and written to storage *before*
 the server is told to drop it — so a tab closed mid-collection redelivers rather than losing the XP.
+
+### Two copies of the same numbers
+
+The app and the proxy each hold the XP values, the daily caps, the level thresholds and the rewards
+catalogue. They have to: the app renders the catalogue and estimates XP offline with no server to
+ask, while the server settles what anything actually costs.
+
+Two copies held together by a comment is a bug waiting for whoever edits one of them, and a silent
+one — nothing crashes, the app simply quotes one price while the server charges another and a
+member watches a redemption fail for a reason they can neither see nor act on.
+[`src/config/parity.test.ts`](src/config/parity.test.ts) compares them directly, so that edit fails
+in CI instead. The server's values live in a dependency-free
+[`server/src/xp-values.ts`](server/src/xp-values.ts) purely so the app's tests can read them.
 
 ### Colour contrast
 

@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { Store } from './store.js'
 import type { Activity, ActivityKind, User } from './types.js'
+import {
+  DAILY_CAPS as CAPS,
+  LEVEL_THRESHOLDS,
+  WEEKLY_XP_GOAL,
+  XP_VALUES as VALUES,
+} from './xp-values.js'
 
 /**
  * Server-side XP.
@@ -11,27 +17,14 @@ import type { Activity, ActivityKind, User } from './types.js'
  * with `src/config/xp.ts` in the web app.
  */
 
-export const XP_VALUES: Record<ActivityKind, number> = {
-  opac_browse: 5,
-  eresource_access: 10,
-  resource_download: 20,
-  reservation: 30,
-  physical_borrow: 50,
-  weekly_goal_bonus: 40,
-  streak_bonus: 15,
-}
-
-export const DAILY_CAPS: Partial<Record<ActivityKind, number>> = {
-  opac_browse: 6,
-  eresource_access: 12,
-  resource_download: 10,
-}
-
-export const LEVEL_THRESHOLDS = [
-  0, 100, 250, 500, 850, 1300, 1900, 2650, 3550, 4600, 5900, 7400, 9100, 11000, 13200,
-] as const
-
-export const WEEKLY_XP_GOAL = 150
+/**
+ * The values themselves live in `xp-values.ts`, which imports nothing, so the
+ * web app's tests can read them directly and fail if the two copies drift.
+ * Re-exported here with the types the rest of this module wants.
+ */
+export const XP_VALUES: Record<ActivityKind, number> = VALUES
+export const DAILY_CAPS: Partial<Record<ActivityKind, number>> = CAPS
+export { LEVEL_THRESHOLDS, WEEKLY_XP_GOAL }
 
 export const ACTIVITY_KINDS = Object.keys(XP_VALUES) as ActivityKind[]
 
