@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { IncomingTransfer } from './transfers.js'
-import type { Activity, ConsultationRequest, SpaceBooking } from './types.js'
+import type { Activity, ConsultationRequest, SpaceBooking, Voucher } from './types.js'
 
 /**
  * Durable store for the data no other system owns: space bookings,
@@ -29,6 +29,14 @@ export interface StoreShape {
   inbox: Record<string, IncomingTransfer[]>
   /** XP sent per borrower per ISO week, for the weekly transfer ceiling. */
   sentByWeek: Record<string, number>
+  /**
+   * The only writable parts of a balance. Everything else about it is derived
+   * from these and the activity ledger, so a balance cannot drift away from
+   * the transactions that produced it. See `wallet.ts`.
+   */
+  wallet: Record<string, { spent: number; sent: number; received: number }>
+  /** Issued vouchers per borrower, newest first. */
+  vouchers: Record<string, Voucher[]>
 }
 
 function empty(): StoreShape {
@@ -42,6 +50,8 @@ function empty(): StoreShape {
     accessCounts: {},
     inbox: {},
     sentByWeek: {},
+    wallet: {},
+    vouchers: {},
   }
 }
 

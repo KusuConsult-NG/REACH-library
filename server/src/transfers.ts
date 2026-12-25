@@ -3,6 +3,7 @@ import { HttpError } from './errors.js'
 import type { MemberRef } from './directory.js'
 import type { Store } from './store.js'
 import type { User } from './types.js'
+import { applyToWallet, walletFor } from './wallet.js'
 import { weekKey } from './xp.js'
 
 /**
@@ -53,6 +54,17 @@ export async function sendXp(
   }
 
   const whole = Math.floor(amount)
+
+  // Until the wallet existed the server checked the minimum and the weekly
+  // ceiling but never whether the sender actually had the XP — the only thing
+  // standing between a member and inventing credit was the browser.
+  const funds = walletFor(store, sender)
+  if (funds.balance < whole) {
+    throw HttpError.conflict(
+      `You have ${funds.balance} XP to spend, which is less than ${whole}.`,
+    )
+  }
+
   const key = `${sender.borrowerNumber}:${weekKey()}`
   const at = new Date().toISOString()
   const transferId = randomUUID()
@@ -77,6 +89,7 @@ export async function sendXp(
     }
 
     state.sentByWeek[key] = alreadySent + whole
+    applyToWallet(state, sender.borrowerNumber, { sent: whole })
     inbox.push({
       id: transferId,
       fromName: sender.name,
@@ -101,7 +114,13 @@ export function listIncoming(store: Store, user: User): IncomingTransfer[] {
   return store.data.inbox[user.borrowerNumber] ?? []
 }
 
-/** Drop the transfers a recipient has confirmed they have credited. */
+/**
+ * Drop the transfers a recipient has confirmed, and credit their wallet.
+ *
+ * Crediting exactly what is removed is what makes this idempotent: a repeated
+ * acknowledgement finds nothing left to remove and so adds nothing. The
+ * recipient's balance therefore cannot be inflated by replaying the call.
+ */
 export async function acknowledge(store: Store, user: User, ids: string[]): Promise<void> {
   const done = new Set(ids)
   const waiting = store.data.inbox[user.borrowerNumber] ?? []
@@ -109,6 +128,9 @@ export async function acknowledge(store: Store, user: User, ids: string[]): Prom
 
   await store.update((state) => {
     const inbox = state.inbox[user.borrowerNumber] ?? []
+    const claimed = inbox.filter((transfer) => done.has(transfer.id))
     state.inbox[user.borrowerNumber] = inbox.filter((transfer) => !done.has(transfer.id))
+    const credited = claimed.reduce((sum, transfer) => sum + transfer.amount, 0)
+    if (credited > 0) applyToWallet(state, user.borrowerNumber, { received: credited })
   })
 }

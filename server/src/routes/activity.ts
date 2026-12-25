@@ -4,6 +4,8 @@ import { requireSession, type AuthedRequest } from '../session.js'
 import type { Store } from '../store.js'
 import { CLIENT_ACTIVITY_KINDS, ledgerFor, recordActivity } from '../xp.js'
 import { acknowledge, listIncoming, sendXp } from '../transfers.js'
+import { listVouchers, redeem, useVoucher, walletFor } from '../wallet.js'
+import { REWARDS } from '../rewards.js'
 import type { MemberDirectory } from '../directory.js'
 import type { ActivityKind } from '../types.js'
 
@@ -99,6 +101,47 @@ export function activityRoutes(store: Store, directory: MemberDirectory): Router
       }
       await acknowledge(store, req.user, ids as string[])
       res.status(204).end()
+    }),
+  )
+
+  /** What the member can spend, and the ledgers that produced the figure. */
+  router.get(
+    '/wallet',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      res.json(walletFor(store, req.user))
+    }),
+  )
+
+  /** The catalogue, so a client cannot invent a cheaper price. */
+  router.get(
+    '/rewards',
+    asyncRoute(async (_req, res) => {
+      res.json(REWARDS)
+    }),
+  )
+
+  router.get(
+    '/vouchers',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      res.json(listVouchers(store, req.user))
+    }),
+  )
+
+  router.post(
+    '/vouchers',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { rewardId } = (req.body ?? {}) as Record<string, unknown>
+      if (typeof rewardId !== 'string' || !rewardId.trim()) {
+        throw HttpError.badRequest('rewardId is required')
+      }
+      res.status(201).json(await redeem(store, req.user, rewardId.trim()))
+    }),
+  )
+
+  router.post(
+    '/vouchers/:id/use',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      res.json(await useVoucher(store, req.user, req.params.id ?? ''))
     }),
   )
 

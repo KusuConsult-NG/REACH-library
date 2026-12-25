@@ -133,6 +133,22 @@ export interface Activity {
   at: string
 }
 
+export type VoucherStatus = 'active' | 'used' | 'expired'
+
+export interface Voucher {
+  id: string
+  rewardId: string
+  name: string
+  cost: number
+  /** The bearer token presented at the desk. Minted server-side. */
+  code: string
+  issuedAt: string
+  expiresAt: string
+  status: VoucherStatus
+  usedAt?: string
+  sharedAt?: string
+}
+
 export interface Session {
   user: User
   token: string

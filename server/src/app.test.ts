@@ -50,6 +50,23 @@ async function signIn(username = 'uj/2021/cve/0142'): Promise<string> {
   return body.token as string
 }
 
+/**
+ * Fund a wallet through the activity ledger rather than by borrowing.
+ *
+ * Shelf stock is shared and finite — three titles, twelve copies between them
+ * — so earning by checkout would exhaust the fixture and make tests depend on
+ * the order they run in. A recorded borrow is 50 XP and uncapped.
+ */
+async function fund(token: string, times: number) {
+  for (let i = 0; i < times; i++) {
+    await call('/api/activity', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ kind: 'physical_borrow' }),
+    })
+  }
+}
+
 before(start)
 after(() => server?.close())
 
@@ -441,6 +458,7 @@ describe('xp transfers', () => {
   it('delivers XP to the recipient, and only to the recipient', async () => {
     const sender = await signIn(SENDER)
     const recipient = await signIn(RECIPIENT)
+    await fund(sender, 5)
 
     const sent = await call('/api/activity/transfers', {
       method: 'POST',
@@ -463,6 +481,7 @@ describe('xp transfers', () => {
   it('holds XP until the recipient acknowledges it, then drops it', async () => {
     const sender = await signIn('uj/2021/xfer/0003')
     const recipient = await signIn('uj/2021/xfer/0004')
+    await fund(sender, 3)
     const sent = await call('/api/activity/transfers', {
       method: 'POST',
       token: sender,
@@ -503,6 +522,7 @@ describe('xp transfers', () => {
     // Fill the inbox from many senders, since one sender hits the weekly cap.
     for (let i = 0; i < MAX_INBOX; i++) {
       const from = await signIn(`uj/2021/full/${String(i).padStart(4, '0')}`)
+      await fund(from, 1)
       const { status } = await call('/api/activity/transfers', {
         method: 'POST',
         token: from,
@@ -512,6 +532,7 @@ describe('xp transfers', () => {
     }
 
     const overflow = await signIn('uj/2021/full/9999')
+    await fund(overflow, 1)
     const { status, body } = await call('/api/activity/transfers', {
       method: 'POST',
       token: overflow,
@@ -538,6 +559,7 @@ describe('xp transfers', () => {
   it('enforces the weekly ceiling on the server, whatever the client believes', async () => {
     const token = await signIn('uj/2021/xfer/0005')
     const to = 'uj/2021/xfer/0006'
+    await fund(token, 22)
 
     const first = await call('/api/activity/transfers', {
       method: 'POST',
@@ -561,6 +583,161 @@ describe('xp transfers', () => {
       body: JSON.stringify({ identifier: RECIPIENT, amount: 100 }),
     })
     assert.equal(status, 401)
+  })
+})
+
+describe('the wallet', () => {
+  it('starts empty and derives the balance from the ledgers', async () => {
+    const token = await signIn('uj/2021/wal/0001')
+    const { status, body } = await call('/api/activity/wallet', { token })
+    assert.equal(status, 200)
+    assert.deepEqual(body, { earned: 0, received: 0, spent: 0, sent: 0, balance: 0 })
+  })
+
+  it('counts earnings, and never lets a redemption touch the lifetime total', async () => {
+    const token = await signIn('uj/2021/wal/0002')
+    await fund(token, 5)
+
+    const before = (await call('/api/activity/wallet', { token })).body
+    assert.ok(before.earned >= 250, `expected to have earned, got ${before.earned}`)
+    assert.equal(before.balance, before.earned)
+
+    const redeemed = await call('/api/activity/vouchers', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ rewardId: 'loan-extension' }),
+    })
+    assert.equal(redeemed.status, 201)
+
+    const after = (await call('/api/activity/wallet', { token })).body
+    assert.equal(after.spent, 200)
+    assert.equal(after.balance, before.balance - 200)
+    // Spending must not cost a level.
+    assert.equal(after.earned, before.earned)
+  })
+
+  it('refuses a reward the member cannot afford', async () => {
+    const token = await signIn('uj/2021/wal/0003')
+    const { status, body } = await call('/api/activity/vouchers', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ rewardId: 'loan-slot' }),
+    })
+    assert.equal(status, 409)
+    assert.match(body.message, /you have 0/i)
+  })
+
+  it('mints a code the client never chose, and keeps it to the readable alphabet', async () => {
+    const token = await signIn('uj/2021/wal/0004')
+    await fund(token, 5)
+    const { body } = await call('/api/activity/vouchers', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ rewardId: 'loan-extension' }),
+    })
+
+    // No O/0, I/1 or S/5: these get read aloud at a desk.
+    assert.match(body.voucher.code, /^REACH-[ABCDEFGHJKLMNPQRTUVWXYZ2346789]{4}-[ABCDEFGHJKLMNPQRTUVWXYZ2346789]{4}$/)
+    assert.equal(body.voucher.status, 'active')
+    assert.equal(body.wallet.balance, body.wallet.earned - body.voucher.cost)
+  })
+
+  it('rejects an unknown reward rather than issuing something free', async () => {
+    const token = await signIn('uj/2021/wal/0005')
+    const { status } = await call('/api/activity/vouchers', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ rewardId: 'free-everything' }),
+    })
+    assert.equal(status, 404)
+  })
+
+  it('marks a voucher used, and says so again rather than spending it twice', async () => {
+    const token = await signIn('uj/2021/wal/0006')
+    await fund(token, 5)
+    const issued = await call('/api/activity/vouchers', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ rewardId: 'loan-extension' }),
+    })
+    const id = issued.body.voucher.id
+
+    const used = await call(`/api/activity/vouchers/${id}/use`, { method: 'POST', token })
+    assert.equal(used.body.status, 'used')
+    assert.ok(used.body.usedAt)
+
+    const again = await call(`/api/activity/vouchers/${id}/use`, { method: 'POST', token })
+    assert.equal(again.status, 200)
+    assert.equal(again.body.usedAt, used.body.usedAt)
+  })
+
+  it('keeps one borrower vouchers off another account', async () => {
+    const mine = await signIn('uj/2021/wal/0007')
+    await fund(mine, 5)
+    const issued = await call('/api/activity/vouchers', {
+      method: 'POST',
+      token: mine,
+      body: JSON.stringify({ rewardId: 'loan-extension' }),
+    })
+
+    const theirs = await signIn('uj/2021/wal/0008')
+    assert.deepEqual((await call('/api/activity/vouchers', { token: theirs })).body, [])
+    const stolen = await call(`/api/activity/vouchers/${issued.body.voucher.id}/use`, {
+      method: 'POST',
+      token: theirs,
+    })
+    assert.equal(stolen.status, 404)
+  })
+
+  it('refuses a transfer the sender cannot fund', async () => {
+    const token = await signIn('uj/2021/wal/0009')
+    const { status, body } = await call('/api/activity/transfers', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ identifier: 'uj/2021/wal/0010', amount: 100 }),
+    })
+    assert.equal(status, 409)
+    assert.match(body.message, /less than 100/i)
+  })
+
+  it('moves the balance from sender to recipient, once', async () => {
+    const sender = await signIn('uj/2021/wal/0011')
+    const to = 'uj/2021/wal/0012'
+    const recipient = await signIn(to)
+    await fund(sender, 5)
+
+    const before = (await call('/api/activity/wallet', { token: sender })).body
+    const sent = await call('/api/activity/transfers', {
+      method: 'POST',
+      token: sender,
+      body: JSON.stringify({ identifier: to, amount: 50 }),
+    })
+    assert.equal(sent.status, 201)
+
+    const senderAfter = (await call('/api/activity/wallet', { token: sender })).body
+    assert.equal(senderAfter.balance, before.balance - 50)
+    assert.equal(senderAfter.earned, before.earned, 'a transfer must not touch lifetime XP')
+
+    // Nothing is credited until the recipient acknowledges it.
+    assert.equal((await call('/api/activity/wallet', { token: recipient })).body.balance, 0)
+
+    const ack = JSON.stringify({ ids: [sent.body.transferId] })
+    await call('/api/activity/transfers/ack', { method: 'POST', token: recipient, body: ack })
+    const credited = (await call('/api/activity/wallet', { token: recipient })).body
+    assert.equal(credited.received, 50)
+    assert.equal(credited.balance, 50)
+    assert.equal(credited.earned, 0, 'received XP is spendable, not earned')
+
+    // Replaying the acknowledgement must not credit it again.
+    await call('/api/activity/transfers/ack', { method: 'POST', token: recipient, body: ack })
+    assert.equal((await call('/api/activity/wallet', { token: recipient })).body.balance, 50)
+  })
+
+  it('publishes the catalogue, so a client cannot invent a price', async () => {
+    const token = await signIn('uj/2021/wal/0013')
+    const { body } = await call('/api/activity/rewards', { token })
+    assert.ok(body.length >= 4)
+    assert.ok(body.every((r: any) => typeof r.cost === 'number' && r.cost > 0))
   })
 })
 
