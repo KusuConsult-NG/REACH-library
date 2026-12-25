@@ -99,8 +99,59 @@ export function AppShell() {
   const syncing = useAppSelector((state) => state.ui.syncing)
 
   const isDetail = location.pathname.startsWith('/resource/') || location.pathname.split('/').length > 2
-  const title = TITLES[location.pathname] ?? (isDetail ? 'Resource' : 'REACH')
+  // A bookmarked record should say which book it is, not "Resource".
+  const recordTitle = useAppSelector((state) =>
+    location.pathname.startsWith('/resource/')
+      ? state.catalogue.cache[location.pathname.slice('/resource/'.length)]?.title
+      : undefined,
+  )
+  const title = TITLES[location.pathname] ?? recordTitle ?? (isDetail ? 'Resource' : 'REACH')
   const isHome = location.pathname === '/'
+
+  /**
+   * Jump to search from anywhere with "/" or Ctrl/Cmd-K.
+   *
+   * A handheld app has no use for this; a web app running in a window with a
+   * keyboard is expected to have it. Typing into a field must still type, so
+   * the bare "/" is ignored while an input, textarea or anything editable has
+   * focus — Ctrl/Cmd-K works regardless, which is the convention.
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing =
+        target?.isContentEditable ||
+        /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')
+
+      const shortcut = (event.key === 'k' || event.key === 'K') && (event.metaKey || event.ctrlKey)
+      if (!shortcut && !(event.key === '/' && !typing && !event.metaKey && !event.ctrlKey)) return
+
+      event.preventDefault()
+      if (location.pathname !== '/search') navigate('/search')
+      // The field may not exist yet on a route change, so focus on the next frame.
+      requestAnimationFrame(() => {
+        const field = document.getElementById('catalogue-search') as HTMLInputElement | null
+        field?.focus()
+        field?.select()
+      })
+    }
+
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [location.pathname, navigate])
+
+  /**
+   * Name the page in the browser tab.
+   *
+   * A phone app has no tab, no history list and no bookmarks; a PWA running in
+   * a browser has all three, and every one of them was reading "REACH —
+   * University of Jos Library" whatever the user was looking at. The record
+   * title is used where there is one, so a bookmarked book is recognisable.
+   */
+  useEffect(() => {
+    const page = isHome ? 'Home' : title
+    document.title = page === 'REACH' ? 'REACH — University of Jos Library' : `${page} · REACH`
+  }, [title, isHome])
 
   /**
    * Every navigation starts at the top of the new screen — unless it carries an

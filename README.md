@@ -55,7 +55,7 @@ Then filter the console on `reach:identity`, `reach:persist`, `reach:transfer`, 
 | 3.4 Notifications | Due-date reminders, overdue notices, hold-ready, new resources by interest, XP milestones, announcements, return confirmations |
 | 3.5 Social features | Following, trending by subject, de-identified activity feed, per-feature privacy controls |
 | 3.6 Practical tools | Hours and contacts, study-space availability and booking, librarian consultation form, floor maps, FAQs |
-| 4.1 Platform support | Installable PWA — one build serves Android, iOS and desktop |
+| 4.1 Platform support | Installable PWA — one build serves Android, iOS and desktop, with a sidebar layout from 768px up |
 | 4.3 Performance | ~96 KB gzipped JS, cached shell, offline-readable core screens, queued offline actions |
 | 4.4 Security | Token-based sessions, no credentials in the client, backend proxy holds the Koha API key |
 | 5.1 Accessibility | WCAG 2.1 AA contrast in both themes, keyboard-operable dialogs, labelled controls, visible focus, reduced-motion support |
@@ -98,6 +98,29 @@ by the backend rather than the browser ([`src/config/transfers.ts`](src/config/t
 Incoming XP is parked for the recipient and collected on their next sign-in. Collection is
 at-least-once and application is idempotent — the credit is applied and written to storage *before*
 the server is told to drop it — so a tab closed mid-collection redelivers rather than losing the XP.
+
+### It is a web app, not a phone app in a browser
+
+The layout turns into an application layout at **768px**, not 1024: a browser window at half a laptop
+screen, or an iPad in portrait, was getting a five-across tab bar stretched over 900px. The sidebar
+arrives first and the content column stays single until 1024px, because a window that has room for a
+sidebar does not necessarily have room for a sidebar *and* two columns of cards.
+
+Other things a phone app has no use for and a web app is expected to have:
+
+- **The browser tab names the page.** Every route was "REACH — University of Jos Library"; history
+  entries and bookmarks were indistinguishable. A record's tab carries the book's title.
+- **`/` or Ctrl/Cmd-K** jumps to search from anywhere. The bare `/` is ignored while you are typing
+  in a field; the hint in the search bar only appears where there is a pointer and a keyboard.
+- **The manifest describes a desktop-capable app.** `orientation: portrait` is gone — it told an
+  installing desktop the app only expects to be tall. Added: `display_override`, a
+  `focus-existing` launch handler so a link focuses the open window instead of starting a second
+  copy, and `screenshots` with a `form_factor: wide` entry, which is how the install UI learns this
+  is not mobile-only. Jump-list shortcuts were pointing at absolute `/search`, which breaks on a
+  sub-path deployment; they are relative now, like `start_url` and `scope`.
+
+The screenshots are generated from the running build by
+[`scripts/screenshots.mjs`](scripts/screenshots.mjs), so they cannot quietly stop resembling the app.
 
 ### Shelf counts and what you can take away
 

@@ -99,7 +99,12 @@ export function SearchScreen() {
             >
               <CloseIcon size={18} />
             </button>
-          ) : null}
+          ) : (
+            // Only worth showing where there is a keyboard to press it on.
+            <kbd className="kbd-hint" aria-hidden="true">
+              /
+            </kbd>
+          )}
         </div>
       </form>
 

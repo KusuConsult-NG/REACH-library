@@ -1241,16 +1241,25 @@
  * working column and a context rail. Below that it stays a bottom tab bar,
  * which is the right control on a handset.
  */
-@media (min-width: 1024px) {
+/*
+ * From 768px up this stops being a handheld layout.
+ *
+ * The threshold used to be 1024px, which meant a browser window at half a
+ * laptop screen — or an iPad in portrait — got a five-across tab bar stretched
+ * over 900px of window. That is a phone app on a desktop. A sidebar is the
+ * right control the moment there is width to put one in; below this it is a
+ * thumb-reachable bar, which is right on a handset.
+ */
+@media (min-width: 768px) {
   .shell {
-    padding-left: 264px;
+    padding-left: 232px;
   }
 
   .tabbar {
     top: 0;
     right: auto;
     bottom: 0;
-    width: 264px;
+    width: 232px;
     grid-template-columns: 1fr;
     grid-auto-rows: max-content;
     align-content: start;
@@ -1347,20 +1356,60 @@
     background: var(--surface-sunken);
   }
 
+  /*
+   * No bottom bar to clear, so the page ends where the content ends. The
+   * column stays single here and centres beside the rail: a window this size
+   * has room for a sidebar but not for a sidebar *and* two content columns —
+   * splitting it leaves every card too narrow for its own heading.
+   */
+  .shell__main {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: var(--space-5) var(--space-5) var(--space-6);
+  }
+
+  .banner {
+    padding-left: var(--space-5);
+  }
+
+  /* Toasts follow the content column rather than the whole window. */
+  .toasts {
+    left: auto;
+    right: var(--space-5);
+    bottom: var(--space-5);
+    transform: none;
+  }
+}
+
+/* Room for a wider rail, a reading-width column and two records per row. */
+@media (min-width: 1024px) {
+  .shell {
+    padding-left: 264px;
+  }
+
+  .tabbar {
+    width: 264px;
+    padding: var(--space-5) var(--space-3);
+  }
+
+  .topbar {
+    padding: var(--space-5) var(--space-6) var(--space-4);
+  }
+
+  .topbar__title {
+    font-size: 1.55rem;
+  }
+
   .shell__main {
     max-width: 1180px;
-    margin: 0;
     padding: var(--space-5) var(--space-6) var(--space-7);
   }
 
   .dashboard {
-    display: grid;
     grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
-    align-items: start;
     gap: var(--space-6);
   }
 
-  /* Two records per row rather than one full-width band of whitespace. */
   .results {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1375,17 +1424,14 @@
     padding-left: var(--space-6);
   }
 
-  /* Toasts follow the content column rather than the whole window. */
   .toasts {
-    left: auto;
     right: var(--space-6);
     bottom: var(--space-6);
-    transform: none;
   }
 }
 
-/* Tablets: still a bottom bar, but the content can use the width. */
-@media (min-width: 700px) and (max-width: 1023px) {
+/* Large handsets and small windows: still a bottom bar, but use the width. */
+@media (min-width: 700px) and (max-width: 767px) {
   .shell__main {
     max-width: 100%;
     padding-left: var(--space-6);
@@ -1407,12 +1453,39 @@
   }
 }
 
+/*
+ * The "/" hint in the search bar. Hidden by default: on a touch device the key
+ * does not exist, and a hint for a shortcut you cannot press is just clutter.
+ */
+.kbd-hint {
+  display: none;
+  flex: none;
+  min-width: 22px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: center;
+}
+
+@media (min-width: 768px) and (pointer: fine) {
+  .kbd-hint {
+    display: inline-block;
+  }
+}
+
 /* The sixth nav item exists only where the bar is a sidebar with room for it. */
 .tabbar__item--desktop {
   display: none;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .tabbar__item--desktop {
     display: flex;
     margin-top: var(--space-4);
