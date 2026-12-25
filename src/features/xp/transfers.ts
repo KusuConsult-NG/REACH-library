@@ -5,6 +5,7 @@ import { toast } from '@/features/ui/uiSlice'
 import { api, ApiError, type TransferTarget } from '@/services/api'
 import { debug } from '@/services/debug'
 import { recordTransfer, sentThisWeek } from './xpSlice'
+import { syncWallet } from './wallet'
 
 /**
  * Send spendable XP to another member.
@@ -66,6 +67,8 @@ export function sendXp(identifier: string, amount: number, note?: string) {
         }),
       )
       dispatch(toast(`${result.amount.toLocaleString()} XP sent to ${result.recipient.name}.`, 'success'))
+      // The backend has just moved the balance; take its figure for it.
+      void dispatch(syncWallet())
       return true
     } catch (error) {
       // The server's reason is the one that counts: a client-side allowance that
@@ -144,6 +147,9 @@ export function claimIncomingXp() {
     })
 
     // Announce only what was genuinely new, so a redelivery is silent.
+    // Acknowledging credits the wallet server-side, so re-read it.
+    void dispatch(syncWallet())
+
     const fresh = incoming.filter((transfer) => !before.has(transfer.id))
     if (!fresh.length) return
     incoming = fresh

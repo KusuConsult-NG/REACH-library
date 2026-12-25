@@ -1,5 +1,7 @@
 import { readJson, writeJson } from '@/services/storage'
 import type {
+  Activity,
+  Voucher,
   ConsultationRequest,
   Hold,
   Loan,
@@ -11,6 +13,9 @@ import type {
   UserRole,
 } from '@/types'
 import {
+  type ActivityReceipt,
+  type RecordActivityInput,
+  type Wallet,
   ApiError,
   reportSessionExpired,
   type IncomingTransfer,
@@ -22,6 +27,9 @@ import {
   type TransferTarget,
 } from './types'
 import { MIN_TRANSFER, WEEKLY_TRANSFER_LIMIT } from '@/config/transfers'
+import { DAILY_CAPS, WEEKLY_XP_GOAL, XP_VALUES } from '@/config/xp'
+import { rewardById } from '@/config/rewards'
+import { levelFromXp } from '@/features/xp/levels'
 import { RESOURCES, STUDY_SPACES } from './seed'
 
 /** Loan allowances by borrower category, mirroring the circulation policy. */
@@ -61,6 +69,18 @@ interface MockState {
    * else, so a mistyped number fails rather than conjuring a plausible stranger.
    */
   members: Record<string, TransferTarget>
+  /** The XP ledger, per borrower. Lifetime XP is the sum of it. */
+  activity: Record<string, Activity[]>
+  /** ISO weeks whose goal bonus has been paid, per borrower. */
+  bonusWeeks: Record<string, string[]>
+  /**
+   * The only writable parts of a balance; everything else is derived from
+   * these and the ledger. Mirrors `server/src/wallet.ts` — the two backends
+   * have to agree or the app behaves differently depending on which is behind
+   * it.
+   */
+  walletCounters: Record<string, { spent: number; sent: number; received: number }>
+  vouchers: Record<string, Voucher[]>
 }
 
 /**
@@ -93,6 +113,10 @@ function emptyState(): MockState {
     sentByWeek: {},
     owners: {},
     members: {},
+    activity: {},
+    bonusWeeks: {},
+    walletCounters: {},
+    vouchers: {},
   }
 }
 
@@ -118,8 +142,46 @@ function saveState(state: MockState) {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/**
+ * Copy anything on its way out of the backend.
+ *
+ * A real backend serialises over the wire, so a caller can never hold a
+ * reference into its state. This one is in the same process, and handing out
+ * live objects caused exactly the bug you would expect: a voucher returned to
+ * the store was frozen by Immer, and the backend could no longer mark it used
+ * — `Cannot assign to read only property 'status'`. It also meant a screen
+ * could have mutated the backend by accident.
+ */
+function out<T>(value: T): T {
+  return structuredClone(value)
+}
+
 /** Simulated round-trip; kept small so the UI still feels native-quick. */
 const latency = () => wait(120 + Math.random() * 180)
+
+/**
+ * Voucher codes, minted by the backend and nowhere else.
+ *
+ * Mirrors `server/src/wallet.ts`. Dropping O/0, I/1 and S/5 because the code
+ * gets read aloud at a counter. `crypto.getRandomValues`, not `Math.random`:
+ * a guessable code is a forgeable one, and this is the demo backend standing
+ * in for a real one — it should not teach the wrong shape.
+ */
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRTUVWXYZ2346789'
+
+function codeBlock(): string {
+  const bytes = new Uint32Array(4)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (n) => CODE_ALPHABET[n % CODE_ALPHABET.length]).join('')
+}
+
+function mintCode(taken: Set<string>): string {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const code = `REACH-${codeBlock()}-${codeBlock()}`
+    if (!taken.has(code)) return code
+  }
+  throw new ApiError('Could not issue a voucher code. Please try again.', 'server_error')
+}
 
 function id(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
@@ -497,12 +559,12 @@ export class MockLibraryApi implements LibraryApi {
       return loan
     })
     if (mutated) this.commit()
-    return this.mine(this.state.loans)
+    return out(this.mine(this.state.loans))
   }
 
   async getHolds(): Promise<Hold[]> {
     await wait(60)
-    return this.mine(this.state.holds)
+    return out(this.mine(this.state.holds))
   }
 
   async checkout(resourceId: string): Promise<Loan> {
@@ -550,7 +612,7 @@ export class MockLibraryApi implements LibraryApi {
       (h) => !(h.resourceId === resourceId && (this.state.owners[h.id] ?? user.borrowerNumber) === user.borrowerNumber),
     )
     this.commit()
-    return loan
+    return out(loan)
   }
 
   async renew(loanId: string): Promise<Loan> {
@@ -571,7 +633,7 @@ export class MockLibraryApi implements LibraryApi {
     }
     this.state.loans = this.state.loans.map((l) => (l.id === loanId ? renewed : l))
     this.commit()
-    return renewed
+    return out(renewed)
   }
 
   async returnLoan(loanId: string): Promise<Loan> {
@@ -584,7 +646,7 @@ export class MockLibraryApi implements LibraryApi {
     this.state.availability[loan.resourceId] = (this.state.availability[loan.resourceId] ?? 0) + 1
     this.promoteNextHold(loan.resourceId)
     this.commit()
-    return returned
+    return out(returned)
   }
 
   /**
@@ -635,7 +697,7 @@ export class MockLibraryApi implements LibraryApi {
     this.state.holds = [hold, ...this.state.holds]
     this.state.owners[hold.id] = me
     this.commit()
-    return hold
+    return out(hold)
   }
 
   async cancelHold(holdId: string): Promise<void> {
@@ -680,7 +742,7 @@ export class MockLibraryApi implements LibraryApi {
     this.state.bookings = [booking, ...this.state.bookings]
     this.state.owners[booking.id] = me
     this.commit()
-    return booking
+    return out(booking)
   }
 
   async cancelBooking(bookingId: string): Promise<void> {
@@ -692,7 +754,7 @@ export class MockLibraryApi implements LibraryApi {
 
   async getBookings(): Promise<SpaceBooking[]> {
     await wait(40)
-    return this.mine(this.state.bookings)
+    return out(this.mine(this.state.bookings))
   }
 
   /**
@@ -760,7 +822,7 @@ export class MockLibraryApi implements LibraryApi {
    */
   async listIncomingXp(): Promise<IncomingTransfer[]> {
     await wait(60)
-    return this.state.inbox[this.me()] ?? []
+    return out(this.state.inbox[this.me()] ?? [])
   }
 
   async acknowledgeXp(ids: string[]): Promise<void> {
@@ -770,6 +832,147 @@ export class MockLibraryApi implements LibraryApi {
     const waiting = this.state.inbox[me] ?? []
     this.state.inbox[me] = waiting.filter((transfer) => !done.has(transfer.id))
     this.commit()
+  }
+
+
+  // ----------------------------------------------------------- wallet ----
+
+  /**
+   * Record what the member did and decide what it is worth.
+   *
+   * Mirrors `server/src/xp.ts`: the same values, the same daily caps, the same
+   * once-a-week bonus. Two backends sit behind one interface, and if they
+   * disagree the app behaves differently depending on which is configured.
+   */
+  async recordActivity(input: RecordActivityInput): Promise<ActivityReceipt> {
+    await wait(60)
+    const me = this.me()
+    const now = new Date()
+    const nowIso = now.toISOString()
+    const ledger = (this.state.activity[me] ??= [])
+
+    const cap = DAILY_CAPS[input.kind]
+    const today = nowIso.slice(0, 10)
+    const usedToday = cap
+      ? ledger.filter((entry) => entry.kind === input.kind && entry.at.slice(0, 10) === today).length
+      : 0
+    const earned = cap == null || usedToday < cap
+
+    const activity: Activity = {
+      id: id('act'),
+      kind: input.kind,
+      xp: earned ? XP_VALUES[input.kind] : 0,
+      resourceId: input.resourceId,
+      resourceTitle: input.resourceTitle,
+      at: nowIso,
+    }
+    ledger.unshift(activity)
+
+    let bonus: Activity | undefined
+    const week = weekKeyFor(now)
+    const paid = (this.state.bonusWeeks[me] ??= [])
+    if (earned && !paid.includes(week)) {
+      const weekTotal = ledger
+        .filter((entry) => weekKeyFor(new Date(entry.at)) === week)
+        .reduce((sum, entry) => sum + entry.xp, 0)
+      if (weekTotal >= WEEKLY_XP_GOAL) {
+        paid.push(week)
+        bonus = { id: id('act'), kind: 'weekly_goal_bonus', xp: XP_VALUES.weekly_goal_bonus, at: nowIso }
+        ledger.unshift(bonus)
+      }
+    }
+
+    if (ledger.length > 500) ledger.length = 500
+    this.commit()
+
+    const totalXp = ledger.reduce((sum, entry) => sum + entry.xp, 0)
+    return out({ activity, bonus, totalXp, level: levelFromXp(totalXp).level, earned })
+  }
+
+  private counters(borrower: string) {
+    return this.state.walletCounters[borrower] ?? { spent: 0, sent: 0, received: 0 }
+  }
+
+  private moveWallet(borrower: string, change: Partial<{ spent: number; sent: number; received: number }>) {
+    const current = (this.state.walletCounters[borrower] ??= { spent: 0, sent: 0, received: 0 })
+    current.spent += change.spent ?? 0
+    current.sent += change.sent ?? 0
+    current.received += change.received ?? 0
+  }
+
+  private wallet(borrower: string): Wallet {
+    const earned = (this.state.activity[borrower] ?? []).reduce((sum, entry) => sum + entry.xp, 0)
+    const { spent, sent, received } = this.counters(borrower)
+    return { earned, received, spent, sent, balance: earned + received - spent - sent }
+  }
+
+  async getWallet(): Promise<Wallet> {
+    await wait(40)
+    return this.wallet(this.me())
+  }
+
+  async listVouchers(): Promise<Voucher[]> {
+    await wait(40)
+    const now = Date.now()
+    return out(
+      (this.state.vouchers[this.me()] ?? []).map((voucher) =>
+        voucher.status === 'active' && new Date(voucher.expiresAt).getTime() < now
+          ? { ...voucher, status: 'expired' as const }
+          : voucher,
+      ),
+    )
+  }
+
+  async redeemReward(rewardId: string): Promise<{ voucher: Voucher; wallet: Wallet }> {
+    await latency()
+    const me = this.me()
+    const reward = rewardById(rewardId)
+    if (!reward) throw new ApiError('No such reward.', 'not_found')
+
+    const before = this.wallet(me)
+    if (before.balance < reward.cost) {
+      throw new ApiError(
+        `That costs ${reward.cost} XP and you have ${before.balance}.`,
+        'limit_reached',
+      )
+    }
+
+    const taken = new Set(
+      Object.values(this.state.vouchers).flatMap((list) => list.map((v) => v.code)),
+    )
+    const issuedAt = new Date()
+    const expiresAt = addDays(issuedAt, reward.validForDays)
+    const voucher: Voucher = {
+      id: id('v'),
+      rewardId: reward.id,
+      name: reward.name,
+      cost: reward.cost,
+      code: mintCode(taken),
+      issuedAt: issuedAt.toISOString(),
+      expiresAt: expiresAt.toISOString(),
+      status: 'active',
+    }
+
+    this.moveWallet(me, { spent: reward.cost })
+    ;(this.state.vouchers[me] ??= []).unshift(voucher)
+    this.commit()
+    return out({ voucher, wallet: this.wallet(me) })
+  }
+
+  async useVoucher(voucherId: string): Promise<Voucher> {
+    await latency()
+    const me = this.me()
+    const voucher = (this.state.vouchers[me] ?? []).find((v) => v.id === voucherId)
+    if (!voucher) throw new ApiError('No such voucher on your account.', 'not_found')
+    // Idempotent: presenting a code twice is not two rewards.
+    if (voucher.status === 'used') return voucher
+    if (new Date(voucher.expiresAt).getTime() < Date.now()) {
+      throw new ApiError('That voucher has expired.', 'unavailable')
+    }
+    voucher.status = 'used'
+    voucher.usedAt = new Date().toISOString()
+    this.commit()
+    return out(voucher)
   }
 
   async requestConsultation(

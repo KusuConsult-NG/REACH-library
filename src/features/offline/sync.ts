@@ -3,6 +3,7 @@ import { api } from '@/services/api'
 import { loadCirculation } from '@/features/circulation/circulationSlice'
 import { dequeue, setSyncing, toast } from '@/features/ui/uiSlice'
 import { debug } from '@/services/debug'
+import { syncWallet } from '@/features/xp/wallet'
 
 /**
  * Replay everything captured while offline, oldest first.
@@ -30,6 +31,13 @@ export function flushQueue() {
         if (op.kind === 'renew') await api.renew(op.loanId)
         else if (op.kind === 'return') await api.returnLoan(op.loanId)
         else if (op.kind === 'hold') await api.placeHold(op.resourceId)
+        else if (op.kind === 'activity') {
+          await api.recordActivity({
+            kind: op.activityKind,
+            resourceId: op.resourceId,
+            resourceTitle: op.resourceTitle,
+          })
+        }
         dispatch(dequeue(op.id))
         succeeded += 1
       } catch (error) {
@@ -48,6 +56,8 @@ export function flushQueue() {
     dispatch(setSyncing(false))
 
     if (succeeded > 0) {
+      // Replayed activity changes the balance, so take the backend's figure.
+      await dispatch(syncWallet())
       await dispatch(loadCirculation())
       dispatch(
         toast(

@@ -130,6 +130,20 @@ const xpSlice = createSlice({
     spend(state, action: PayloadAction<number>) {
       state.balance = Math.max(0, state.balance - action.payload)
     },
+    /**
+     * Take the balance from the backend, which owns it.
+     *
+     * The local arithmetic in `award`, `spend` and `recordTransfer` is an
+     * optimistic estimate so the screen responds instantly and keeps working
+     * offline. This is the figure that is actually true, and it overwrites.
+     */
+    setWallet(state, action: PayloadAction<{ balance: number; earned?: number }>) {
+      state.balance = Math.max(0, Math.round(action.payload.balance))
+      // Lifetime XP only ever grows, so never let a stale read pull it back.
+      if (action.payload.earned != null) {
+        state.totalXp = Math.max(state.totalXp, Math.round(action.payload.earned))
+      }
+    },
     /** Refund a redemption that could not be fulfilled. */
     refund(state, action: PayloadAction<number>) {
       state.balance += action.payload
@@ -175,6 +189,7 @@ export const {
   confirmPending,
   spend,
   refund,
+  setWallet,
   recordTransfer,
   resetXp,
 } = xpSlice.actions

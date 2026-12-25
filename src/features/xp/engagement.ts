@@ -1,10 +1,13 @@
 import type { AppDispatch, RootState } from '@/app/store'
 import { ACTIVITY_LABELS, XP_MILESTONES, XP_VALUES } from '@/config/xp'
 import { push } from '@/features/notifications/notificationsSlice'
-import { toast } from '@/features/ui/uiSlice'
+import { enqueue, toast } from '@/features/ui/uiSlice'
+import { api } from '@/services/api'
+import { debug } from '@/services/debug'
 import type { ActivityKind } from '@/types'
 import { weekKey } from '@/utils/date'
-import { award, canEarn, markWeeklyBonusPaid, xpEarnedInWeek } from './xpSlice'
+import { award, canEarn, markWeeklyBonusPaid, setWallet, xpEarnedInWeek } from './xpSlice'
+import { beginReport, endReport, reportsPending } from './wallet'
 import { levelFromXp, milestonesCrossed } from './levels'
 
 export interface EngagementInput {
@@ -52,6 +55,11 @@ export function recordEngagement(input: EngagementInput) {
       }
     }
 
+    // Reported whether or not the local copy thought it earned anything: the
+    // backend applies its own caps, and an activity it never hears about is one
+    // it cannot count.
+    void dispatch(reportActivity(input))
+
     if (!earns) return
 
     const after = getState()
@@ -88,6 +96,56 @@ export function recordEngagement(input: EngagementInput) {
     }
 
     maybePayWeeklyBonus(dispatch, getState)
+  }
+}
+
+/**
+ * Tell the backend what happened, and take its figure for the balance.
+ *
+ * Offline, the activity is queued rather than dropped: XP earned without a
+ * connection is still XP, and an unreported activity is credit the member can
+ * see but never spend.
+ */
+export function reportActivity(input: EngagementInput) {
+  return async (dispatch: AppDispatch, getState: () => RootState) => {
+    const op = {
+      kind: 'activity' as const,
+      activityKind: input.kind,
+      resourceId: input.resourceId,
+      resourceTitle: input.resourceTitle,
+    }
+
+    if (!getState().ui.online) {
+      dispatch(enqueue(op))
+      return
+    }
+
+    beginReport()
+    try {
+      const receipt = await api.recordActivity({
+        kind: input.kind,
+        resourceId: input.resourceId,
+        resourceTitle: input.resourceTitle,
+      })
+      debug('xp', 'activity recorded by the backend', {
+        kind: input.kind,
+        earned: receipt.earned,
+        backendTotal: receipt.totalXp,
+        localTotal: getState().xp.totalXp,
+      })
+      const wallet = await api.getWallet()
+      // Only the last report in a burst should write: an earlier one finishing
+      // late carries a figure that predates the others.
+      endReport()
+      if (!reportsPending()) {
+        dispatch(setWallet({ balance: wallet.balance, earned: wallet.earned }))
+      }
+      return
+    } catch {
+      // Queue it: the balance is only correct once the backend has heard.
+      endReport()
+      dispatch(enqueue(op))
+    }
   }
 }
 

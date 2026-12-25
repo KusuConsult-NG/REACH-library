@@ -1,4 +1,7 @@
 import type {
+  Activity,
+  ActivityKind,
+  Voucher,
   ConsultationRequest,
   Hold,
   Loan,
@@ -71,6 +74,38 @@ export interface IncomingTransfer {
   at: string
 }
 
+/**
+ * The spendable balance, as the backend computes it.
+ *
+ * Derived from four ledgers rather than stored, so it cannot drift from the
+ * transactions that produced it. `earned` is lifetime XP and never falls:
+ * spending costs no level.
+ */
+export interface Wallet {
+  earned: number
+  received: number
+  spent: number
+  sent: number
+  balance: number
+}
+
+/** What the backend decided an activity was worth. */
+export interface ActivityReceipt {
+  activity: Activity
+  /** Paid alongside, when this activity met the weekly goal. */
+  bonus?: Activity
+  totalXp: number
+  level: number
+  /** False when the daily cap was reached: recorded, but worth nothing. */
+  earned: boolean
+}
+
+export interface RecordActivityInput {
+  kind: ActivityKind
+  resourceId?: string
+  resourceTitle?: string
+}
+
 export interface LibraryApi {
   login(username: string, password: string): Promise<Session>
   logout(): Promise<void>
@@ -96,6 +131,18 @@ export interface LibraryApi {
   requestConsultation(
     input: Omit<ConsultationRequest, 'id' | 'submittedAt' | 'status'>,
   ): Promise<ConsultationRequest>
+
+  /**
+   * Report something the member did, and let the backend decide what it is
+   * worth. The client keeps its own optimistic copy for instant feedback and
+   * for working offline; this is the one that counts.
+   */
+  recordActivity(input: RecordActivityInput): Promise<ActivityReceipt>
+  getWallet(): Promise<Wallet>
+  listVouchers(): Promise<Voucher[]>
+  /** Buy a reward. The backend prices it, debits it and mints the code. */
+  redeemReward(rewardId: string): Promise<{ voucher: Voucher; wallet: Wallet }>
+  useVoucher(voucherId: string): Promise<Voucher>
 
   /** Confirm a recipient exists before any XP moves. */
   lookupMember(identifier: string): Promise<TransferTarget | undefined>

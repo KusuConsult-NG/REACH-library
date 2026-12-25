@@ -6,11 +6,15 @@ import type {
   SpaceBooking,
   StudySpace,
   TrendingEntry,
+  Voucher,
 } from '@/types'
 import {
   ApiError,
   reportSessionExpired,
+  type ActivityReceipt,
   type IncomingTransfer,
+  type RecordActivityInput,
+  type Wallet,
   type LibraryApi,
   type SearchParams,
   type SearchResult,
@@ -193,6 +197,34 @@ export class KohaLibraryApi implements LibraryApi {
     return this.request<ConsultationRequest>('/consultations', {
       method: 'POST',
       body: JSON.stringify(input),
+    })
+  }
+
+  recordActivity(input: RecordActivityInput): Promise<ActivityReceipt> {
+    return this.request<ActivityReceipt>('/activity', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+  }
+
+  getWallet(): Promise<Wallet> {
+    return this.request<Wallet>('/activity/wallet')
+  }
+
+  listVouchers(): Promise<Voucher[]> {
+    return this.request<Voucher[]>('/activity/vouchers')
+  }
+
+  redeemReward(rewardId: string): Promise<{ voucher: Voucher; wallet: Wallet }> {
+    return this.request<{ voucher: Voucher; wallet: Wallet }>('/activity/vouchers', {
+      method: 'POST',
+      body: JSON.stringify({ rewardId }),
+    })
+  }
+
+  useVoucher(voucherId: string): Promise<Voucher> {
+    return this.request<Voucher>(`/activity/vouchers/${encodeURIComponent(voucherId)}/use`, {
+      method: 'POST',
     })
   }
 

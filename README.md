@@ -90,10 +90,22 @@ XP is counted twice over, on purpose:
 - **Balance** is what is left to spend. It rises with the same earnings and falls when XP is
   redeemed or sent to someone else.
 
-Keeping them apart is what lets XP be spent at all. Redeeming a reward
-([`src/config/rewards.ts`](src/config/rewards.ts)) issues a dated voucher code to present at the
-circulation desk — an extra loan slot, printing at the Digital Commons, a week's extension, priority
-room booking. Codes avoid `O`, `I`, `S`, `0`, `1` and `5` because they get read aloud at a desk.
+Keeping them apart is what lets XP be spent at all. Redeeming a reward issues a dated voucher code
+to present at the circulation desk — an extra loan slot, printing at the Digital Commons, a week's
+extension, priority room booking. Codes avoid `O`, `I`, `S`, `0`, `1` and `5` because they get read
+aloud at a desk.
+
+**The backend owns all of it.** The balance is derived from four ledgers rather than stored
+(`balance = earned + received − spent − sent`), and the price, the affordability check, the debit
+and the code are settled in one call that the client cannot talk its way around. The app used to
+mint codes in the browser, which meant a borrower could mint one from the developer console — worth
+nothing at a desk. It now reports what the member did to the backend, and takes the backend's figure
+for what that is worth.
+
+The client still keeps an optimistic local copy, because the screen has to respond instantly and
+keep working with no connection. Activity earned offline is queued and reported on reconnection, and
+a wallet sync is skipped while anything is still unreported — otherwise a stale read overwrites a
+newer local figure and the member watches XP they just earned drop back to zero.
 
 Members can also send XP to one another from **Spend your XP**. The recipient is resolved and shown
 by name, department and borrower number *before* an amount is confirmed, since a mistyped

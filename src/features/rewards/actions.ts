@@ -2,49 +2,75 @@ import type { AppDispatch, RootState } from '@/app/store'
 import type { Reward } from '@/config/rewards'
 import { push } from '@/features/notifications/notificationsSlice'
 import { toast } from '@/features/ui/uiSlice'
-import { spend } from '@/features/xp/xpSlice'
+import { setWallet } from '@/features/xp/xpSlice'
+import { api, ApiError } from '@/services/api'
 import { formatDate } from '@/utils/date'
-import { issue, markShared } from './rewardsSlice'
+import { loading, setVouchers, upsertVoucher } from './rewardsSlice'
+
+/** Read the member's vouchers from the backend, which issues and owns them. */
+export function loadVouchers() {
+  return async (dispatch: AppDispatch) => {
+    dispatch(loading())
+    try {
+      dispatch(setVouchers(await api.listVouchers()))
+    } catch {
+      // Keep whatever is cached: a voucher already on screen is still valid,
+      // and its code is what the desk needs — including with no connection.
+    }
+  }
+}
 
 /**
  * Buy a reward.
  *
- * The balance is checked and debited in the same tick as the voucher is
- * issued, so a double tap cannot spend twice — there is no await in between
- * for a second click to slip through.
+ * The price, the balance check, the debit and the code all belong to the
+ * backend, in one call: a client that decided any of them could decide to pay
+ * nothing. The local balance is replaced with the figure that comes back
+ * rather than adjusted, so the two cannot drift.
  */
 export function redeemReward(reward: Reward) {
-  return (dispatch: AppDispatch, getState: () => RootState) => {
-    const { balance } = getState().xp
-
-    if (balance < reward.cost) {
-      dispatch(
-        toast(`You need ${(reward.cost - balance).toLocaleString()} more XP for that reward.`, 'error'),
-      )
+  return async (dispatch: AppDispatch, getState: () => RootState) => {
+    if (!getState().ui.online) {
+      dispatch(toast('Redeeming needs a connection — the voucher is issued by the library.', 'error'))
       return false
     }
 
-    dispatch(spend(reward.cost))
-    dispatch(
-      issue({
-        rewardId: reward.id,
-        name: reward.name,
-        cost: reward.cost,
-        validForDays: reward.validForDays,
-      }),
-    )
+    try {
+      const { voucher, wallet } = await api.redeemReward(reward.id)
+      dispatch(setWallet({ balance: wallet.balance, earned: wallet.earned }))
+      dispatch(upsertVoucher(voucher))
+      dispatch(toast(`${voucher.name} redeemed — voucher ${voucher.code}`, 'success'))
+      dispatch(
+        push({
+          kind: 'announcement',
+          title: `Voucher issued: ${voucher.name}`,
+          body: `Show code ${voucher.code} at the circulation desk before ${formatDate(voucher.expiresAt)}.`,
+          link: '/rewards',
+        }),
+      )
+      return true
+    } catch (error) {
+      dispatch(
+        toast(
+          error instanceof ApiError ? error.message : 'The reward could not be redeemed.',
+          'error',
+        ),
+      )
+      return false
+    }
+  }
+}
 
-    const voucher = getState().rewards.vouchers[0]
-    dispatch(toast(`${reward.name} redeemed — voucher ${voucher.code}`, 'success'))
-    dispatch(
-      push({
-        kind: 'announcement',
-        title: `Voucher issued: ${reward.name}`,
-        body: `Show code ${voucher.code} at the circulation desk before ${formatDate(voucher.expiresAt)}.`,
-        link: '/rewards',
-      }),
-    )
-    return true
+/** Mark a voucher spent. Safe to repeat: the backend treats it as one use. */
+export function useVoucher(voucherId: string) {
+  return async (dispatch: AppDispatch) => {
+    try {
+      dispatch(upsertVoucher(await api.useVoucher(voucherId)))
+    } catch (error) {
+      dispatch(
+        toast(error instanceof ApiError ? error.message : 'That could not be marked as used.', 'error'),
+      )
+    }
   }
 }
 
@@ -73,7 +99,6 @@ export function shareVoucher(voucherId: string) {
       } else {
         dispatch(toast(`Voucher code: ${voucher.code}`, 'info'))
       }
-      dispatch(markShared(voucherId))
     } catch {
       // A cancelled share sheet is not a failure worth reporting.
     }

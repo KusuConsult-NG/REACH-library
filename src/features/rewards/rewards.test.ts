@@ -1,162 +1,149 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { makeStore } from '@/app/store'
 import { REWARDS, rewardById } from '@/config/rewards'
+import { login } from '@/features/auth/authSlice'
 import { recordEngagement } from '@/features/xp/engagement'
+import { syncWallet } from '@/features/xp/wallet'
+import { loadVouchers, redeemReward, useVoucher } from './actions'
+import { resetLocalBackend } from '@/services/api'
 import { clearAll } from '@/services/storage'
-import { redeemReward } from './actions'
-import { expireStale, makeVoucherCode, markUsed } from './rewardsSlice'
 
-const LOAN_SLOT = rewardById('loan-slot')!
+const CHEAPEST = REWARDS.reduce((low, reward) => (reward.cost < low.cost ? reward : low))
 
-/** Earn at least `target` XP through ordinary borrowing. */
-function earn(store: ReturnType<typeof makeStore>, target: number) {
-  while (store.getState().xp.balance < target) {
-    store.dispatch(recordEngagement({ kind: 'physical_borrow', silent: true }))
+async function signedIn(username = 'uj/2021/cve/0142') {
+  const store = makeStore()
+  await store.dispatch(login({ username, password: 'password' }))
+  return store
+}
+
+/** Earn through the normal path, which reports to the backend as it goes. */
+async function earn(store: Awaited<ReturnType<typeof signedIn>>, times: number) {
+  for (let i = 0; i < times; i++) {
+    await store.dispatch(recordEngagement({ kind: 'physical_borrow', silent: true }))
   }
+  await store.dispatch(syncWallet())
 }
 
 describe('redeeming a reward', () => {
-  beforeEach(() => clearAll())
+  beforeEach(() => {
+    clearAll()
+    resetLocalBackend()
+  })
 
-  it('refuses when the balance is short, and spends nothing', () => {
-    const store = makeStore()
-    const ok = store.dispatch(redeemReward(LOAN_SLOT))
+  it('refuses when the backend says the balance is short, whatever the client thinks', async () => {
+    const store = await signedIn()
+    const ok = await store.dispatch(redeemReward(CHEAPEST))
 
     expect(ok).toBe(false)
     expect(store.getState().rewards.vouchers).toHaveLength(0)
-    expect(store.getState().xp.balance).toBe(0)
-    expect(store.getState().ui.toasts.at(-1)?.tone).toBe('error')
   })
 
-  it('issues a voucher and debits only the spendable balance', () => {
-    const store = makeStore()
-    earn(store, LOAN_SLOT.cost)
-    const before = store.getState().xp
+  it('issues a voucher the client did not mint', async () => {
+    const store = await signedIn()
+    await earn(store, Math.ceil(CHEAPEST.cost / 50))
 
-    expect(store.dispatch(redeemReward(LOAN_SLOT))).toBe(true)
+    const ok = await store.dispatch(redeemReward(CHEAPEST))
+    expect(ok).toBe(true)
 
-    const after = store.getState()
-    expect(after.xp.balance).toBe(before.balance - LOAN_SLOT.cost)
-    // Lifetime XP is what drives the level, and redeeming must not touch it.
-    expect(after.xp.totalXp).toBe(before.totalXp)
-    expect(after.rewards.vouchers).toHaveLength(1)
-    expect(after.rewards.vouchers[0].name).toBe(LOAN_SLOT.name)
+    const [voucher] = store.getState().rewards.vouchers
+    expect(voucher.rewardId).toBe(CHEAPEST.id)
+    expect(voucher.status).toBe('active')
+    // No O/0, I/1 or S/5: the code is read aloud at a desk.
+    expect(voucher.code).toMatch(/^REACH-[ABCDEFGHJKLMNPQRTUVWXYZ2346789]{4}-[ABCDEFGHJKLMNPQRTUVWXYZ2346789]{4}$/)
   })
 
-  it('cannot be redeemed twice on one balance', () => {
-    const store = makeStore()
-    earn(store, LOAN_SLOT.cost)
+  it('takes the price from the backend, not from the button that was pressed', async () => {
+    const store = await signedIn()
+    await earn(store, Math.ceil(CHEAPEST.cost / 50))
+    const before = store.getState().xp.balance
 
-    expect(store.dispatch(redeemReward(LOAN_SLOT))).toBe(true)
-    // The debit lands in the same tick, so a second tap sees the new balance.
-    const second = store.dispatch(redeemReward(LOAN_SLOT))
+    // A tampered client offering itself a free reward still pays the real cost.
+    await store.dispatch(redeemReward({ ...CHEAPEST, cost: 0 }))
 
-    if (store.getState().xp.balance < LOAN_SLOT.cost) {
-      expect(second).toBe(false)
-      expect(store.getState().rewards.vouchers).toHaveLength(1)
-    }
+    const after = store.getState().xp.balance
+    expect(after).toBe(before - CHEAPEST.cost)
+    expect(store.getState().rewards.vouchers[0].cost).toBe(CHEAPEST.cost)
   })
 
-  it('records what was paid on the voucher, so history survives a price change', () => {
-    const store = makeStore()
-    earn(store, LOAN_SLOT.cost)
-    store.dispatch(redeemReward(LOAN_SLOT))
-    expect(store.getState().rewards.vouchers[0].cost).toBe(LOAN_SLOT.cost)
+  it('leaves lifetime XP alone, so spending costs no level', async () => {
+    const store = await signedIn()
+    await earn(store, Math.ceil(CHEAPEST.cost / 50))
+    const earned = store.getState().xp.totalXp
+
+    await store.dispatch(redeemReward(CHEAPEST))
+    await store.dispatch(syncWallet())
+
+    expect(store.getState().xp.totalXp).toBe(earned)
+    expect(store.getState().xp.balance).toBeLessThan(earned)
   })
 
-  it('tells the member about the voucher and where to use it', () => {
-    const store = makeStore()
-    earn(store, LOAN_SLOT.cost)
-    store.dispatch(redeemReward(LOAN_SLOT))
+  it('cannot be spent twice by pressing twice', async () => {
+    const store = await signedIn()
+    // Enough for exactly one.
+    await earn(store, Math.ceil(CHEAPEST.cost / 50))
+    const affordable = Math.floor(store.getState().xp.balance / CHEAPEST.cost)
 
-    const notification = store.getState().notifications.items[0]
-    expect(notification.title).toContain(LOAN_SLOT.name)
-    expect(notification.body).toContain(store.getState().rewards.vouchers[0].code)
-  })
+    const results = await Promise.all([
+      store.dispatch(redeemReward(CHEAPEST)),
+      store.dispatch(redeemReward(CHEAPEST)),
+      store.dispatch(redeemReward(CHEAPEST)),
+    ])
 
-  it('sets an expiry from the reward definition', () => {
-    const store = makeStore()
-    earn(store, LOAN_SLOT.cost)
-    store.dispatch(redeemReward(LOAN_SLOT))
-
-    const voucher = store.getState().rewards.vouchers[0]
-    const days = Math.round(
-      (new Date(voucher.expiresAt).getTime() - new Date(voucher.issuedAt).getTime()) / 86_400_000,
-    )
-    expect(days).toBe(LOAN_SLOT.validForDays)
+    const issued = results.filter(Boolean).length
+    expect(issued).toBeLessThanOrEqual(affordable)
+    expect(store.getState().xp.balance).toBeGreaterThanOrEqual(0)
   })
 })
 
-describe('voucher lifecycle', () => {
-  beforeEach(() => clearAll())
+describe('vouchers', () => {
+  beforeEach(() => {
+    clearAll()
+    resetLocalBackend()
+  })
 
-  it('marks a voucher used, once', () => {
-    const store = makeStore()
-    earn(store, LOAN_SLOT.cost)
-    store.dispatch(redeemReward(LOAN_SLOT))
+  it('come back from the backend on load, not from local state', async () => {
+    const store = await signedIn()
+    await earn(store, Math.ceil(CHEAPEST.cost / 50))
+    await store.dispatch(redeemReward(CHEAPEST))
+    const code = store.getState().rewards.vouchers[0].code
+
+    // A fresh device for the same borrower sees the same voucher.
+    const other = await signedIn()
+    await other.dispatch(loadVouchers())
+    expect(other.getState().rewards.vouchers.map((v) => v.code)).toContain(code)
+  })
+
+  it('marking one used is idempotent', async () => {
+    const store = await signedIn()
+    await earn(store, Math.ceil(CHEAPEST.cost / 50))
+    await store.dispatch(redeemReward(CHEAPEST))
     const { id } = store.getState().rewards.vouchers[0]
 
-    store.dispatch(markUsed(id))
+    await store.dispatch(useVoucher(id))
     const usedAt = store.getState().rewards.vouchers[0].usedAt
-    store.dispatch(markUsed(id))
-
     expect(store.getState().rewards.vouchers[0].status).toBe('used')
+
+    await store.dispatch(useVoucher(id))
     expect(store.getState().rewards.vouchers[0].usedAt).toBe(usedAt)
+    expect(store.getState().rewards.vouchers).toHaveLength(1)
   })
 
-  it('expires a voucher past its date but leaves used ones alone', () => {
-    const store = makeStore({
-      rewards: {
-        vouchers: [
-          {
-            id: 'v1',
-            rewardId: 'print-20',
-            name: '20 sheets of printing',
-            cost: 300,
-            code: 'REACH-AAAA-BBBB',
-            issuedAt: new Date(Date.now() - 90 * 86_400_000).toISOString(),
-            expiresAt: new Date(Date.now() - 86_400_000).toISOString(),
-            status: 'active',
-          },
-          {
-            id: 'v2',
-            rewardId: 'print-20',
-            name: '20 sheets of printing',
-            cost: 300,
-            code: 'REACH-CCCC-DDDD',
-            issuedAt: new Date(Date.now() - 90 * 86_400_000).toISOString(),
-            expiresAt: new Date(Date.now() - 86_400_000).toISOString(),
-            status: 'used',
-          },
-        ],
-      },
-    })
+  it('belong to one borrower only', async () => {
+    const mine = await signedIn('uj/2021/cve/0142')
+    await earn(mine, Math.ceil(CHEAPEST.cost / 50))
+    await mine.dispatch(redeemReward(CHEAPEST))
 
-    store.dispatch(expireStale())
-    const [expired, used] = store.getState().rewards.vouchers
-    expect(expired.status).toBe('expired')
-    expect(used.status).toBe('used')
+    const theirs = await signedIn('uj/2022/law/0088')
+    await theirs.dispatch(loadVouchers())
+    expect(theirs.getState().rewards.vouchers).toEqual([])
   })
 })
 
-describe('voucher codes', () => {
-  it('avoid characters that are misread when spoken or typed', () => {
-    const code = makeVoucherCode(() => 0.999999)
-    expect(code).toMatch(/^REACH-[A-Z0-9]{4}-[A-Z0-9]{4}$/)
-    for (const forbidden of ['O', 'I', 'S', '0', '1', '5']) {
-      expect(code.slice(6)).not.toContain(forbidden)
-    }
-  })
-
-  it('are unlikely to collide', () => {
-    const codes = new Set(Array.from({ length: 400 }, () => makeVoucherCode()))
-    expect(codes.size).toBeGreaterThan(395)
-  })
-})
-
-describe('the reward catalogue', () => {
-  it('has unique ids and positive costs', () => {
-    expect(new Set(REWARDS.map((r) => r.id)).size).toBe(REWARDS.length)
-    expect(REWARDS.every((r) => r.cost > 0 && r.validForDays > 0)).toBe(true)
+describe('the rewards catalogue', () => {
+  it('prices every reward above zero and finds them by id', () => {
+    expect(REWARDS.length).toBeGreaterThan(0)
+    expect(REWARDS.every((reward) => reward.cost > 0)).toBe(true)
+    expect(rewardById(CHEAPEST.id)?.name).toBe(CHEAPEST.name)
+    expect(rewardById('nope')).toBeUndefined()
   })
 })

@@ -1,8 +1,6 @@
-import { useEffect } from 'react'
 import { useAppDispatch, useAppSelector } from '@/app/hooks'
 import { CHEAPEST_REWARD, REWARDS } from '@/config/rewards'
-import { redeemReward, shareVoucher } from '@/features/rewards/actions'
-import { expireStale, markUsed, removeVoucher } from '@/features/rewards/rewardsSlice'
+import { redeemReward, shareVoucher, useVoucher } from '@/features/rewards/actions'
 import { EmptyState } from '@/components/primitives'
 import { SendXpCard } from '@/components/SendXpCard'
 import { CheckIcon, StarIcon } from '@/components/icons'
@@ -13,11 +11,6 @@ export function RewardsScreen() {
   const { balance, totalXp } = useAppSelector((state) => state.xp)
   const vouchers = useAppSelector((state) => state.rewards.vouchers)
   const transfers = useAppSelector((state) => state.xp.transfers)
-
-  // Anything past its date should say so the moment the screen opens.
-  useEffect(() => {
-    dispatch(expireStale())
-  }, [dispatch])
 
   const received = transfers
     .filter((transfer) => transfer.direction === 'received')
@@ -103,7 +96,7 @@ export function RewardsScreen() {
                   type="button"
                   className={affordable ? 'btn btn--sm' : 'btn btn--secondary btn--sm'}
                   disabled={!affordable}
-                  onClick={() => dispatch(redeemReward(reward))}
+                  onClick={() => void dispatch(redeemReward(reward))}
                 >
                   {affordable ? 'Redeem' : `Need ${(reward.cost - balance).toLocaleString()} more`}
                 </button>
@@ -153,10 +146,6 @@ export function RewardsScreen() {
                   {voucher.code}
                 </p>
 
-                {voucher.sharedAt ? (
-                  <p className="field__hint">Shared {relativeTime(voucher.sharedAt)}.</p>
-                ) : null}
-
                 <div className="row" style={{ gap: 'var(--space-2)' }}>
                   <button
                     type="button"
@@ -168,7 +157,7 @@ export function RewardsScreen() {
                   <button
                     type="button"
                     className="btn btn--ghost btn--sm"
-                    onClick={() => dispatch(markUsed(voucher.id))}
+                    onClick={() => void dispatch(useVoucher(voucher.id))}
                   >
                     Mark as used
                   </button>
@@ -206,13 +195,6 @@ export function RewardsScreen() {
                     · {voucher.cost.toLocaleString()} XP
                   </span>
                 </span>
-                <button
-                  type="button"
-                  className="section__link"
-                  onClick={() => dispatch(removeVoucher(voucher.id))}
-                >
-                  Remove
-                </button>
               </li>
             ))}
           </ul>

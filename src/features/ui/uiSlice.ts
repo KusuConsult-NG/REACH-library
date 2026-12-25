@@ -1,4 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import type { ActivityKind } from '@/types'
 
 export interface Toast {
   id: string
@@ -13,6 +14,12 @@ export type QueuedOpInput =
   | { kind: 'renew'; loanId: string }
   | { kind: 'return'; loanId: string }
   | { kind: 'hold'; resourceId: string }
+  /**
+   * XP earned with no connection. Reported when one returns, because the
+   * backend owns the ledger the balance is derived from — an activity that is
+   * never reported is XP the member can see but not spend.
+   */
+  | { kind: 'activity'; activityKind: ActivityKind; resourceId?: string; resourceTitle?: string }
 
 export type QueuedOp = QueuedOpInput & { id: string; at: string }
 
