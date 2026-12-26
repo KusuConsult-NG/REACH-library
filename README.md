@@ -11,6 +11,10 @@ The PWA covers the full MVP scope of the REACH product requirements document, an
 local data out of the box so it can be installed, demonstrated and usability-tested before the Koha
 and SSO integrations are live.
 
+**Running now:** the app at <https://kusuconsult-ng.github.io/REACH-library/> and the API at
+<https://reach-api-xinu.onrender.com>. [`docs/STATUS.md`](docs/STATUS.md) says what is verified,
+what is waiting on a person, and where the limits are.
+
 ---
 
 ## Quick start
