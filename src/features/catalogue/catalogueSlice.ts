@@ -15,6 +15,8 @@ export interface CatalogueState {
   query: string
   filters: Filters
   results: Resource[]
+  /** The backend found nothing solid and these are the nearest records. */
+  relaxed: boolean
   total: number
   page: number
   facets: SearchResult['facets']
@@ -45,6 +47,7 @@ const initialState: CatalogueState = {
   query: '',
   filters: EMPTY_FILTERS,
   results: [],
+  relaxed: false,
   total: 0,
   page: 1,
   facets: { types: [], subjects: [] },
@@ -175,6 +178,7 @@ const catalogueSlice = createSlice({
         state.requestId = null
         state.status = 'ready'
         state.results = action.payload.items
+        state.relaxed = action.payload.relaxed ?? false
         state.total = action.payload.total
         state.page = action.payload.page
         state.facets = action.payload.facets

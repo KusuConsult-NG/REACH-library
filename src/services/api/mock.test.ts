@@ -27,10 +27,20 @@ describe('MockLibraryApi search', () => {
     expect((await api.search({ query: 'agriculture' })).total).toBeGreaterThan(0)
   })
 
-  it('requires every term to match', async () => {
+  it('does not let one unknown word throw away the rest of the query', async () => {
+    // This asserted the opposite until the ranking engine landed: every term
+    // had to appear or the record was excluded, so a single unrecognised word
+    // — or a typo — returned an empty page.
     const api = new MockLibraryApi()
     const result = await api.search({ query: 'anatomy zzzznotaterm' })
-    expect(result.total).toBe(0)
+    expect(result.total).toBeGreaterThan(0)
+    expect(result.items[0].title).toMatch(/Anatomy/)
+  })
+
+  it('answers a question phrased the way a student would ask it', async () => {
+    const api = new MockLibraryApi()
+    const result = await api.search({ query: 'how do buildings resist earthquakes' })
+    expect(result.items[0].title).toBe('Structural Analysis for Civil Engineers')
   })
 
   it('filters by resource type and reports facets', async () => {

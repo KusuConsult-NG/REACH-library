@@ -29,6 +29,14 @@ export interface SearchResult {
   total: number
   page: number
   pageSize: number
+  /**
+   * Set when nothing matched the query confidently and these are near misses.
+   *
+   * Without it a search for something the library does not hold returns a
+   * list of unrelated books with no explanation, which reads as a broken
+   * search rather than an empty shelf.
+   */
+  relaxed?: boolean
   facets: {
     types: { value: ResourceType; count: number }[]
     subjects: { value: string; count: number }[]

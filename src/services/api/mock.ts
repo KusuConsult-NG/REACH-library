@@ -30,6 +30,7 @@ import { MIN_TRANSFER, WEEKLY_TRANSFER_LIMIT } from '@/config/transfers'
 import { DAILY_CAPS, WEEKLY_XP_GOAL, XP_VALUES } from '@/config/xp'
 import { rewardById } from '@/config/rewards'
 import { levelFromXp } from '@/features/xp/levels'
+import { rank } from '@/services/search/engine'
 import { RESOURCES, STUDY_SPACES } from './seed'
 
 /** Loan allowances by borrower category, mirroring the circulation policy. */
@@ -436,31 +437,15 @@ export class MockLibraryApi implements LibraryApi {
       pageSize = 10,
     } = params
 
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
-
-    const scored = RESOURCES.map((raw) => {
-      const resource = withAvailability(this.state, raw)
-      const haystack = [
-        resource.title,
-        resource.authors.join(' '),
-        resource.subjects.join(' '),
-        resource.publisher ?? '',
-        resource.isbn ?? '',
-        resource.abstract ?? '',
-      ]
-        .join(' ')
-        .toLowerCase()
-
-      let score = 0
-      for (const term of terms) {
-        if (!haystack.includes(term)) return { resource, score: -1 }
-        if (resource.title.toLowerCase().includes(term)) score += 10
-        if (resource.authors.join(' ').toLowerCase().includes(term)) score += 6
-        if (resource.subjects.join(' ').toLowerCase().includes(term)) score += 4
-        score += 1
-      }
-      return { resource, score }
-    }).filter((entry) => entry.score >= 0)
+    // Ranking lives in `services/search`, which is where the matching rules
+    // are explained and tested. Availability is applied first so a search can
+    // filter on what is actually on the shelf right now.
+    const scored = rank(
+      RESOURCES.map((raw) => withAvailability(this.state, raw)),
+      query,
+    )
+    // Every survivor being a near miss means the query found nothing solid.
+    const relaxed = scored.length > 0 && scored.every((entry) => entry.loose)
 
     const filtered = scored.filter(({ resource }) => {
       if (types.length && !types.includes(resource.type)) return false
@@ -501,6 +486,7 @@ export class MockLibraryApi implements LibraryApi {
       total: sorted.length,
       page,
       pageSize,
+      relaxed,
       facets: {
         types: [...typeCounts.entries()]
           .map(([value, count]) => ({ value, count }))

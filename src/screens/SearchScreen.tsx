@@ -22,7 +22,7 @@ const TYPES: ResourceType[] = ['book', 'ebook', 'journal', 'thesis', 'article', 
 export function SearchScreen() {
   const dispatch = useAppDispatch()
   const [params, setParams] = useSearchParams()
-  const { query, filters, results, total, page, status, error, recentSearches } = useAppSelector(
+  const { query, filters, results, relaxed, total, page, status, error, recentSearches } = useAppSelector(
     (state) => state.catalogue,
   )
   const [showFilters, setShowFilters] = useState(false)
@@ -229,13 +229,21 @@ export function SearchScreen() {
           />
         </div>
       ) : (
-        <ul className="stack stack--tight results">
-          {results.map((resource) => (
-            <li key={resource.id}>
-              <ResourceCard resource={resource} />
-            </li>
-          ))}
-        </ul>
+        <>
+          {relaxed ? (
+            <p className="field__hint" role="status">
+              Nothing matches “{query}” exactly. These are the closest records in the catalogue — or
+              ask a librarian, who can search beyond it.
+            </p>
+          ) : null}
+          <ul className="stack stack--tight results">
+            {results.map((resource) => (
+              <li key={resource.id}>
+                <ResourceCard resource={resource} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {pages > 1 ? (

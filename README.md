@@ -65,7 +65,7 @@ Then filter the console on `reach:identity`, `reach:persist`, `reach:transfer`, 
 | 3.5 Social features | Following, trending by subject, de-identified activity feed, per-feature privacy controls |
 | 3.6 Practical tools | Hours and contacts, study-space availability and booking, librarian consultation form, floor maps, FAQs |
 | 4.1 Platform support | Installable PWA — one build serves Android, iOS and desktop, with a sidebar layout from 768px up |
-| 4.3 Performance | 108 KB gzipped JS, 415 KiB precached shell, offline-readable core screens, queued offline actions |
+| 4.3 Performance | 110 KB gzipped JS, 420 KiB precached shell, offline-readable core screens, queued offline actions |
 | 4.4 Security | Token-based sessions, no credentials in the client, backend proxy holds the Koha API key |
 | 5.1 Accessibility | WCAG 2.1 A/AA verified with axe across every route, both themes, two widths; keyboard-operable dialogs, labelled controls, visible focus, reduced-motion support |
 
@@ -119,6 +119,41 @@ by the backend rather than the browser ([`src/config/transfers.ts`](src/config/t
 Incoming XP is parked for the recipient and collected on their next sign-in. Collection is
 at-least-once and application is idempotent — the credit is applied and written to storage *before*
 the server is told to drop it — so a tab closed mid-collection redelivers rather than losing the XP.
+
+### Finding things
+
+Search was a substring match: every term in the query had to appear literally in one joined string,
+and any term that did not excluded the record outright. That is unforgiving in exactly the way
+students are not — "how do buildings resist earthquakes" returned nothing, "structures" missed
+*Structural Analysis*, and one typo returned an empty page.
+
+[`src/services/search/engine.ts`](src/services/search/engine.ts) ranks instead of filtering, matching
+on any term and rewarding records that cover more of the query:
+
+| | | weight |
+| --- | --- | --- |
+| exact | the word is there | 1 |
+| prefix | `structur` in `structural` | 0.8 |
+| stem | `structures` meets `structural` | 0.7 |
+| concept | `earthquake` reaches `structural` | 0.45 |
+| fuzzy | `chemsitry` reaches `chemistry` | 0.35 |
+
+Field placement counts for more than frequency: a word in the title scores ten times one in the
+publisher. Typos use the restricted Damerau distance, so a transposition — the commonest typing
+mistake, and the one plain Levenshtein is worst at — costs one edit rather than two.
+
+**It is not semantic, and does not pretend to be.**
+[`concepts.ts`](src/services/search/concepts.ts) is a hand-built, auditable map of the vocabulary gap
+between how students ask and how a catalogue is written, chosen against what this catalogue actually
+holds. When embeddings arrive they become another signal in `rank`, and this stays as the offline
+fallback — it costs nothing, works with no connection, and is the only part of search anyone can
+explain to a student who asks why a result appeared.
+
+When nothing matches confidently the nearest records are shown *and labelled as such*, because a
+list of unrelated books with no explanation reads as a broken search rather than an empty shelf. A
+query with no signal at all still returns nothing, which is the honest answer.
+
+Only the app's own backend uses this. Once Koha is connected, Koha does the searching.
 
 ### Two copies of the same numbers
 
