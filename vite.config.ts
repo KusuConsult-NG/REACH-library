@@ -75,6 +75,14 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        /*
+         * The install screenshots are half a megabyte, and only the browser's
+         * install UI ever reads them — on demand, not from this cache. They
+         * were adding ~460 KiB to what every visitor downloads and stores on
+         * first load, which on a phone on campus data is a real cost for
+         * something no user ever sees.
+         */
+        globIgnores: ['**/screenshots/**'],
         navigateFallback: `${base}index.html`,
         cleanupOutdatedCaches: true,
         runtimeCaching: [

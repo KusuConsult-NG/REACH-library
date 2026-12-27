@@ -65,7 +65,7 @@ Then filter the console on `reach:identity`, `reach:persist`, `reach:transfer`, 
 | 3.5 Social features | Following, trending by subject, de-identified activity feed, per-feature privacy controls |
 | 3.6 Practical tools | Hours and contacts, study-space availability and booking, librarian consultation form, floor maps, FAQs |
 | 4.1 Platform support | Installable PWA — one build serves Android, iOS and desktop, with a sidebar layout from 768px up |
-| 4.3 Performance | ~96 KB gzipped JS, cached shell, offline-readable core screens, queued offline actions |
+| 4.3 Performance | 108 KB gzipped JS, 415 KiB precached shell, offline-readable core screens, queued offline actions |
 | 4.4 Security | Token-based sessions, no credentials in the client, backend proxy holds the Koha API key |
 | 5.1 Accessibility | WCAG 2.1 A/AA verified with axe across every route, both themes, two widths; keyboard-operable dialogs, labelled controls, visible focus, reduced-motion support |
 
