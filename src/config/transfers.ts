@@ -14,3 +14,12 @@ export const WEEKLY_TRANSFER_LIMIT = 1000
 
 /** Transfers are logged; this bounds how much history the client keeps. */
 export const MAX_TRANSFER_HISTORY = 100
+
+/**
+ * How much uncollected XP one member may have waiting.
+ *
+ * Matches `MAX_INBOX` in `server/src/transfers.ts`. A send beyond it is
+ * refused rather than trimmed: dropping the oldest to make room would destroy
+ * XP a sender had already been told was on its way.
+ */
+export const MAX_INBOX = 100

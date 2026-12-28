@@ -42,12 +42,13 @@ Not "the tests pass" — these were each driven in a real browser or against the
   run never touches it.
 - **Offline.** Went offline, earned XP on two screens, came back: two activities queued, the queue
   flushed, the balance reconciled.
-- **Transfers.** Sent 50 XP between two members on one device and confirmed the recipient's wallet
-  moved and a replayed acknowledgement credited nothing twice.
+- **Transfers.** Sent 50 XP between two members on the live site: the sender's balance fell by 50,
+  the recipient's rose by 50, and a replayed acknowledgement credited nothing twice. This is the
+  test that found the demo backend moving transfers between inboxes without touching either wallet.
 - **Accessibility.** `npm run a11y` — axe, WCAG 2.1 A/AA, 13 routes × 2 themes × 2 widths, clean.
 - **Layout.** Sidebar at 1440, 1024, 900 and 820; bottom bar at 760 and 412.
 
-196 automated tests: 145 in the app, 51 in the proxy. CI runs both on every push.
+238 automated tests: 187 in the app, 51 in the proxy. CI runs both on every push.
 
 ## Known limits
 

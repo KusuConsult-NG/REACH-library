@@ -26,7 +26,7 @@ import {
   type TransferResult,
   type TransferTarget,
 } from './types'
-import { MIN_TRANSFER, WEEKLY_TRANSFER_LIMIT } from '@/config/transfers'
+import { MAX_INBOX, MIN_TRANSFER, WEEKLY_TRANSFER_LIMIT } from '@/config/transfers'
 import { DAILY_CAPS, WEEKLY_XP_GOAL, XP_VALUES } from '@/config/xp'
 import { rewardById } from '@/config/rewards'
 import { levelFromXp } from '@/features/xp/levels'
@@ -776,6 +776,17 @@ export class MockLibraryApi implements LibraryApi {
     const recipient = await this.lookupMember(identifier)
     if (!recipient) throw new ApiError('No member matches that number.', 'not_found')
 
+    // Can they afford it? Without this the balance never moves and XP can be
+    // sent without limit — the backend owns the wallet, so the backend has to
+    // be the one that says no. Mirrors `server/src/transfers.ts`.
+    const funds = this.wallet(me.borrowerNumber)
+    if (funds.balance < whole) {
+      throw new ApiError(
+        `You have ${funds.balance} XP to spend, which is less than ${whole}.`,
+        'limit_reached',
+      )
+    }
+
     // The weekly ceiling is enforced here, not in the browser, because a limit
     // a client enforces is not a limit.
     const key = `${me.borrowerNumber}:${weekKeyFor(new Date())}`
@@ -791,8 +802,16 @@ export class MockLibraryApi implements LibraryApi {
 
     const at = new Date().toISOString()
     const transferId = id('xfer')
-    this.state.sentByWeek[key] = alreadySent + whole
     const inbox = (this.state.inbox[recipient.id] ??= [])
+    if (inbox.length >= MAX_INBOX) {
+      throw new ApiError(
+        'That member has too much uncollected XP waiting. Ask them to open REACH, then try again.',
+        'limit_reached',
+      )
+    }
+
+    this.state.sentByWeek[key] = alreadySent + whole
+    this.moveWallet(me.borrowerNumber, { sent: whole })
     inbox.push({ id: transferId, fromName: me.name, fromId: me.borrowerNumber, amount: whole, note, at })
     this.commit()
 
@@ -816,7 +835,15 @@ export class MockLibraryApi implements LibraryApi {
     const me = this.me()
     const done = new Set(ids)
     const waiting = this.state.inbox[me] ?? []
+
+    // Credit exactly what is removed, which is what makes this idempotent: a
+    // repeated acknowledgement finds nothing left and so adds nothing. This
+    // was missing, so received XP showed in the history and never reached the
+    // balance.
+    const claimed = waiting.filter((transfer) => done.has(transfer.id))
     this.state.inbox[me] = waiting.filter((transfer) => !done.has(transfer.id))
+    const credited = claimed.reduce((sum, transfer) => sum + transfer.amount, 0)
+    if (credited > 0) this.moveWallet(me, { received: credited })
     this.commit()
   }
 

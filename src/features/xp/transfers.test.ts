@@ -33,11 +33,29 @@ const RECIPIENT = 'uj/2022/law/0088'
 /** Well formed, but nobody by that number is on the roster. */
 const STRANGER = 'uj/2022/law/0089'
 
-/** Two members in one process, each with their own signed-in adapter. */
+/**
+ * Sign in as a member and hand back an adapter.
+ *
+ * The backend keeps **one** session, because a device has one signed-in user.
+ * So these adapters do not each carry an identity: signing in as somebody
+ * else re-points every one of them, including ones you are still holding.
+ * Read a member's wallet before signing in as the next, or sign back in.
+ */
 async function member(username: string) {
   const api = new MockLibraryApi()
   await api.login(username, 'password')
   return api
+}
+
+/**
+ * Put XP in a wallet before spending it.
+ *
+ * Needed since the backend started checking that a sender can afford what
+ * they send — before that these tests moved XP nobody had, which is precisely
+ * the hole the check closed.
+ */
+async function fundWallet(api: MockLibraryApi, times: number) {
+  for (let i = 0; i < times; i++) await api.recordActivity({ kind: 'physical_borrow' })
 }
 
 describe('recordTransfer reducer', () => {
@@ -116,6 +134,7 @@ describe('MockLibraryApi transfers', () => {
 
   it('refuses to send to a number nobody holds', async () => {
     const api = await member(SENDER)
+    await fundWallet(api, 3)
     await expect(api.sendXp(STRANGER, 100)).rejects.toMatchObject({ code: 'not_found' })
   })
 
@@ -140,6 +159,7 @@ describe('MockLibraryApi transfers', () => {
 
   it('enforces the weekly ceiling on the backend, not just in the UI', async () => {
     const api = await member(SENDER)
+    await fundWallet(api, 22)
     await api.sendXp(RECIPIENT, WEEKLY_TRANSFER_LIMIT)
     await expect(api.sendXp(RECIPIENT, MIN_TRANSFER)).rejects.toMatchObject({
       code: 'limit_reached',
@@ -148,6 +168,7 @@ describe('MockLibraryApi transfers', () => {
 
   it('delivers the XP to the recipient, not back to the sender', async () => {
     const sender = await member(SENDER)
+    await fundWallet(sender, 5)
     const result = await sender.sendXp(RECIPIENT, 200, 'For the group project')
     expect(result.amount).toBe(200)
     await expect(sender.listIncomingXp()).resolves.toEqual([])
@@ -162,6 +183,7 @@ describe('MockLibraryApi transfers', () => {
 
   it('keeps XP waiting until the recipient acknowledges it', async () => {
     const sender = await member(SENDER)
+    await fundWallet(sender, 3)
     await sender.sendXp(RECIPIENT, 100)
 
     const recipient = await member(RECIPIENT)
@@ -176,6 +198,7 @@ describe('MockLibraryApi transfers', () => {
 
   it('acknowledging one transfer leaves the others waiting', async () => {
     const sender = await member(SENDER)
+    await fundWallet(sender, 6)
     const first = await sender.sendXp(RECIPIENT, 100)
     await sender.sendXp(RECIPIENT, 150)
 
@@ -187,6 +210,7 @@ describe('MockLibraryApi transfers', () => {
 
   it('hands over every waiting transfer at once', async () => {
     const sender = await member(SENDER)
+    await fundWallet(sender, 6)
     await sender.sendXp(RECIPIENT, 100)
     await sender.sendXp(RECIPIENT, 150)
 
@@ -202,7 +226,86 @@ describe('MockLibraryApi transfers', () => {
 
   it('drops fractional XP rather than transferring part of a point', async () => {
     const sender = await member(SENDER)
+    await fundWallet(sender, 4)
     const result = await sender.sendXp(RECIPIENT, 120.9)
     expect(result.amount).toBe(120)
+  })
+})
+
+/**
+ * The wallet, not just the inbox.
+ *
+ * These exist because the shipped app shipped without them: the demo backend
+ * moved transfers between inboxes but never touched either wallet, so the
+ * history said "Received 50 XP" beside a balance of zero — and sending cost
+ * the sender nothing at all, which is XP out of thin air. The inbox tests
+ * above all passed throughout.
+ */
+describe('a transfer moves both wallets', () => {
+  beforeEach(() => clearAll())
+
+  it('takes the XP off the sender', async () => {
+    const sender = await member(SENDER)
+    await fundWallet(sender, 4)
+    const before = (await sender.getWallet()).balance
+
+    await sender.sendXp(RECIPIENT, 50)
+
+    const after = await sender.getWallet()
+    expect(after.balance).toBe(before - 50)
+    expect(after.sent).toBe(50)
+    // Sending is not spending down a level.
+    expect(after.earned).toBe((await sender.getWallet()).earned)
+  })
+
+  it('refuses a transfer the sender cannot fund', async () => {
+    const sender = await member(SENDER)
+    await expect(sender.sendXp(RECIPIENT, 50)).rejects.toMatchObject({ code: 'limit_reached' })
+  })
+
+  it('credits the recipient only once they acknowledge it', async () => {
+    const sender = await member(SENDER)
+    await fundWallet(sender, 4)
+    const sent = await sender.sendXp(RECIPIENT, 50)
+
+    const recipient = await member(RECIPIENT)
+    expect((await recipient.getWallet()).balance).toBe(0)
+
+    await recipient.acknowledgeXp([sent.transferId])
+    const wallet = await recipient.getWallet()
+    expect(wallet.balance).toBe(50)
+    expect(wallet.received).toBe(50)
+    // Received XP is spendable, not earned: it buys no level.
+    expect(wallet.earned).toBe(0)
+  })
+
+  it('does not credit twice when an acknowledgement is replayed', async () => {
+    const sender = await member(SENDER)
+    await fundWallet(sender, 4)
+    const sent = await sender.sendXp(RECIPIENT, 50)
+
+    const recipient = await member(RECIPIENT)
+    await recipient.acknowledgeXp([sent.transferId])
+    await recipient.acknowledgeXp([sent.transferId])
+    expect((await recipient.getWallet()).balance).toBe(50)
+  })
+
+  it('conserves XP: what leaves one wallet arrives in the other', async () => {
+    const sender = await member(SENDER)
+    await fundWallet(sender, 4)
+    const senderBefore = (await sender.getWallet()).balance
+    const sent = await sender.sendXp(RECIPIENT, 100)
+
+    const recipient = await member(RECIPIENT)
+    await recipient.acknowledgeXp([sent.transferId])
+
+    // Read this before signing in as anyone else: see `member` above.
+    const gained = (await recipient.getWallet()).balance
+
+    const back = await member(SENDER)
+    const lost = senderBefore - (await back.getWallet()).balance
+
+    expect(lost).toBe(100)
+    expect(gained).toBe(100)
   })
 })
