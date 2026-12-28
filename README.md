@@ -155,6 +155,28 @@ query with no signal at all still returns nothing, which is the honest answer.
 
 Only the app's own backend uses this. Once Koha is connected, Koha does the searching.
 
+### Suggestions, without a model
+
+"Worth a look" on the dashboard is content similarity over what the member has already borrowed,
+saved and opened — [`recommend.ts`](src/features/catalogue/recommend.ts). Deliberately not an LLM.
+Everything it needs is already on the device, so it is instant, free, works with no connection, and
+— the part that matters in a library — **explains itself**. Every suggestion carries the reason it
+was picked: *"Because you borrowed Structural Analysis for Civil Engineers"*. A model would cost
+money per view to do this worse and more opaquely.
+
+Two things it gets right that a naive subject match does not:
+
+- **A rare subject counts for more than a common one.** "Engineering" shared with a third of the
+  catalogue says little; a narrow heading shared with two records says a lot.
+- **Breadth is not merit.** A record filed under many subjects overlaps with almost any seed. The
+  first version put the Directory of Open Access Journals top for a student who had borrowed a
+  structural engineering textbook, because it carries three broad subjects. Dividing by a
+  candidate's own breadth fixes that, and popularity is a bounded tiebreaker rather than a term
+  that can overturn relevance.
+
+Candidates come from the ordinary search endpoint filtered to the member's subjects, so there is no
+new backend route and nothing about what someone reads has to leave the app.
+
 ### Two copies of the same numbers
 
 The app and the proxy each hold the XP values, the daily caps, the level thresholds and the rewards

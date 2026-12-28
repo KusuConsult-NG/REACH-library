@@ -27,6 +27,19 @@ export function HomeScreen() {
   const cache = useAppSelector((state) => state.catalogue.cache)
   const recent = useAppSelector((state) => state.catalogue.recentlyViewed)
   const trending = useAppSelector((state) => state.catalogue.trending)
+  const recommendations = useAppSelector((state) => state.catalogue.recommendations)
+
+  /** A suggestion whose record has fallen out of the cache is not shown. */
+  const picks = useMemo(
+    () =>
+      recommendations
+        .map(({ resourceId, reason }) => ({ resource: cache[resourceId], reason }))
+        .filter((pick): pick is { resource: NonNullable<typeof pick.resource>; reason: string } =>
+          Boolean(pick.resource),
+        )
+        .slice(0, 3),
+    [recommendations, cache],
+  )
   const busyId = useAppSelector((state) => state.circulation.busyId)
 
   const info = useMemo(() => levelFromXp(xp.totalXp), [xp.totalXp])
@@ -185,6 +198,25 @@ export function HomeScreen() {
       </div>
 
       <aside className="dashboard__side" aria-label="Around the library">
+      {picks.length > 0 ? (
+        <section className="section" aria-labelledby="picks-heading">
+          <div className="section__head">
+            <h2 id="picks-heading">Worth a look</h2>
+          </div>
+          <ul className="stack stack--tight">
+            {picks.map(({ resource, reason }) => (
+              <li key={resource.id}>
+                <ResourceCard resource={resource} />
+                {/* Never a bare suggestion: say what it came from. */}
+                <p className="field__hint" style={{ margin: '4px 0 0 var(--space-3)' }}>
+                  {reason}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section className="section" aria-labelledby="trending-heading">
         <div className="section__head">
           <h2 id="trending-heading">Trending in the library</h2>

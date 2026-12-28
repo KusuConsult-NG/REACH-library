@@ -17,6 +17,12 @@ export interface CatalogueState {
   results: Resource[]
   /** The backend found nothing solid and these are the nearest records. */
   relaxed: boolean
+  /**
+   * Suggestions, with the reason each one was picked. Stored by id because
+   * the record itself lives in `cache`, and a reason with no explanation
+   * attached is exactly what makes a recommendations panel ignorable.
+   */
+  recommendations: { resourceId: string; reason: string }[]
   total: number
   page: number
   facets: SearchResult['facets']
@@ -48,6 +54,7 @@ const initialState: CatalogueState = {
   filters: EMPTY_FILTERS,
   results: [],
   relaxed: false,
+  recommendations: [],
   total: 0,
   page: 1,
   facets: { types: [], subjects: [] },
@@ -141,6 +148,9 @@ const catalogueSlice = createSlice({
         ? state.saved.filter((id) => id !== action.payload)
         : [action.payload, ...state.saved].slice(0, 60)
     },
+    setRecommendations(state, action: PayloadAction<{ resourceId: string; reason: string }[]>) {
+      state.recommendations = action.payload
+    },
     cacheResources(state, action: PayloadAction<Resource[]>) {
       for (const resource of action.payload) state.cache[resource.id] = resource
     },
@@ -223,6 +233,7 @@ export const {
   toggleSaved,
   cacheResources,
   applyResourceUpdate,
+  setRecommendations,
 } = catalogueSlice.actions
 
 export default catalogueSlice.reducer

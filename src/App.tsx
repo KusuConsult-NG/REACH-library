@@ -24,6 +24,7 @@ import { flushQueue } from '@/features/offline/sync'
 import { claimIncomingXp } from '@/features/xp/transfers'
 import { syncWallet } from '@/features/xp/wallet'
 import { loadVouchers } from '@/features/rewards/actions'
+import { loadRecommendations } from '@/features/catalogue/recommendations'
 import { logout } from '@/features/auth/authSlice'
 import { onSessionExpired } from '@/services/api'
 import { store } from '@/app/store'
@@ -90,6 +91,7 @@ function useBootstrap(authenticated: boolean) {
       // The balance and the vouchers belong to the backend, so read them.
       void dispatch(loadVouchers())
       void dispatch(syncWallet())
+      void dispatch(loadRecommendations())
     })()
   }, [authenticated, dispatch])
 }
